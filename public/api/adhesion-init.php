@@ -20,8 +20,10 @@
 declare(strict_types=1);
 
 require __DIR__ . '/_lib.php';
+require __DIR__ . '/_mail.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_wave.php';
+require __DIR__ . '/_identite.php';
 
 $config = yaac_config();
 
@@ -36,7 +38,13 @@ if ($origine !== '' && !in_array($origine, $config['cors_origines'], true)) {
     yaac_json(403, ['erreur' => 'origine_refusee']);
 }
 
-$entree = json_decode(file_get_contents('php://input') ?: '', true);
+// Le formulaire envoie désormais du multipart/form-data, à cause de la pièce
+// d'identité et de la photo. Le JSON reste lu pour ne casser aucun client.
+if (stripos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/form-data') === 0) {
+    $entree = $_POST;
+} else {
+    $entree = json_decode(file_get_contents('php://input') ?: '', true);
+}
 if (!is_array($entree)) {
     yaac_json(400, ['erreur' => 'json_invalide']);
 }
@@ -85,6 +93,33 @@ if ($naissance !== '') {
     }
 }
 
+// Motivation : obligatoire depuis décembre 2026. L'association s'ouvre à des
+// personnes hors du réseau personnel des fondateurs ; le bureau doit pouvoir
+// juger d'une demande avant de remettre une carte au nom de YAAC.
+$motivation = $texte('motivation', 2000);
+if ($motivation === '') {
+    $erreurs['motivation'] = 'requis';
+} elseif (mb_strlen($motivation) < 30) {
+    $erreurs['motivation'] = 'trop_court';
+}
+
+// Identité : type de pièce, pièce, photo et consentement.
+$piece_type = $texte('piece_type', 20);
+if (!isset(YAAC_PIECES_TYPES[$piece_type])) {
+    $erreurs['piece_type'] = 'requis';
+}
+if (empty($entree['consentement_identite'])) {
+    $erreurs['consentement_identite'] = 'requis';
+}
+$formats = [];
+foreach (['identite' => 'piece_identite', 'photo' => 'photo'] as $role => $champ) {
+    try {
+        $formats[$role] = yaac_controler_piece($_FILES[$champ] ?? null, $role, $config);
+    } catch (InvalidArgumentException $e) {
+        $erreurs[$champ] = $e->getMessage();
+    }
+}
+
 if ($erreurs) {
     yaac_json(422, ['erreur' => 'validation', 'champs' => $erreurs]);
 }
@@ -114,22 +149,73 @@ if ($ip_binaire !== null) {
 
 $jeton = bin2hex(random_bytes(16));
 
-$pdo->prepare(
-    'INSERT INTO candidature
-       (jeton, prenom, nom, email, telephone, tel_pays, date_naissance,
-        pays_origine, pays_residence, motivation, benevolat, source,
-        statuts_acceptes, ip)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
-)->execute([
-    $jeton, $prenom, $nom, $email, $telephone, $tel_pays,
-    $naissance !== '' ? $naissance : null,
-    $texte('pays_origine', 80)   ?: null,
-    $texte('pays_residence', 80) ?: null,
-    $texte('motivation', 2000)   ?: null,
-    $texte('benevolat', 255)     ?: null,
-    $texte('source', 120)        ?: null,
-    $ip_binaire,
-]);
+// Les fichiers sont rangés AVANT l'insertion pour que la candidature ne
+// pointe jamais vers un fichier absent ; ils sont supprimés si l'insertion échoue.
+$fichiers = [];
+try {
+    foreach (['identite' => 'piece_identite', 'photo' => 'photo'] as $role => $champ) {
+        $fichiers[$role] = yaac_ranger_piece($_FILES[$champ], $formats[$role], $jeton, $role, $config);
+    }
+
+    $pdo->prepare(
+        'INSERT INTO candidature
+           (jeton, prenom, nom, email, telephone, tel_pays, date_naissance,
+            pays_origine, pays_residence, motivation, benevolat, source,
+            piece_type, piece_fichier, photo_fichier, consentement_identite,
+            statuts_acceptes, ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)'
+    )->execute([
+        $jeton, $prenom, $nom, $email, $telephone, $tel_pays,
+        $naissance !== '' ? $naissance : null,
+        $texte('pays_origine', 80)   ?: null,
+        $texte('pays_residence', 80) ?: null,
+        $motivation,
+        $texte('benevolat', 255)     ?: null,
+        $texte('source', 120)        ?: null,
+        $piece_type, $fichiers['identite'], $fichiers['photo'],
+        $ip_binaire,
+    ]);
+} catch (Throwable $e) {
+    yaac_supprimer_pieces(array_values($fichiers), $config);
+    yaac_log('candidature_echec', ['email' => $email, 'message' => $e->getMessage()]);
+    yaac_json(500, ['erreur' => 'enregistrement_impossible']);
+}
+
+// Le bureau est prévenu de chaque nouvelle demande, avec la motivation et des
+// liens signés (30 jours) vers la photo et la pièce. Un échec d'envoi ne doit
+// pas bloquer le candidat : il est seulement journalisé.
+try {
+    $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+    $lien_photo = yaac_lien_piece($jeton, 'photo', $config);
+    $lien_piece = yaac_lien_piece($jeton, 'identite', $config);
+    $paiement_lib = ['wave' => 'Wave', 'om' => 'Orange Money', 'chariow' => 'Carte bancaire (Chariow)'][$texte('paiement', 10)] ?? '—';
+    $lignes = [
+        'Nom'                => "$prenom $nom",
+        'E-mail'             => $email,
+        'Téléphone'          => "$tel_pays $telephone",
+        "Pays d'origine"     => $texte('pays_origine', 80) ?: '—',
+        'Pays de résidence'  => $texte('pays_residence', 80) ?: '—',
+        'Pièce fournie'      => YAAC_PIECES_TYPES[$piece_type],
+        'Paiement choisi'    => $paiement_lib . ' (en attente)',
+    ];
+    $html = '<p>Nouvelle demande d\'adhésion sur yaac.network.</p><table cellpadding="4">';
+    foreach ($lignes as $k => $v) {
+        $html .= '<tr><td style="color:#555">' . $h($k) . '</td><td><strong>' . $h($v) . '</strong></td></tr>';
+    }
+    $html .= '</table><p><strong>Motivation</strong><br>' . nl2br($h($motivation)) . '</p>'
+        . '<p><a href="' . $h($lien_photo) . '">Voir la photo</a> · <a href="' . $h($lien_piece) . '">Voir la pièce d\'identité</a>'
+        . '<br><small>Liens personnels, valables 30 jours. Ne les transférez pas.</small></p>';
+    $texte_mail = "Nouvelle demande d'adhésion sur yaac.network.\n\n";
+    foreach ($lignes as $k => $v) {
+        $texte_mail .= "$k : $v\n";
+    }
+    $texte_mail .= "\nMotivation :\n$motivation\n\nPhoto : $lien_photo\nPièce d'identité : $lien_piece\n"
+        . "(liens personnels, valables 30 jours)\n";
+    yaac_envoyer((string) ($config['paiement']['notifier'] ?? $config['mail']['reply_to']),
+        "Nouvelle demande d'adhésion : $prenom $nom", $html, $texte_mail, $config);
+} catch (Throwable $e) {
+    yaac_log('candidature_notification_echec', ['email' => $email, 'message' => $e->getMessage()]);
+}
 
 // ---------------------------------------------------------------------
 // Wave et Orange Money : pas de session à créer

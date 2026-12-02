@@ -40,6 +40,15 @@ const indicatifs = paysTries(lang);
 const origines = paysTries(lang, (p) => p.africain);
 const residences = indicatifs;
 
+// Doit rester aligné sur YAAC_PIECES_TYPES (public/api/_identite.php).
+const pieces = lang === 'fr'
+  ? [{ code: 'cni', libelle: "Carte nationale d'identité" }, { code: 'passeport', libelle: 'Passeport' },
+     { code: 'consulaire', libelle: 'Carte consulaire' }, { code: 'titre_sejour', libelle: 'Titre de séjour' },
+     { code: 'permis', libelle: 'Permis de conduire' }]
+  : [{ code: 'cni', libelle: 'National identity card' }, { code: 'passeport', libelle: 'Passport' },
+     { code: 'consulaire', libelle: 'Consular card' }, { code: 'titre_sejour', libelle: 'Residence permit' },
+     { code: 'permis', libelle: "Driving licence" }];
+
 const sources = lang === 'fr'
   ? ['Site web', 'Instagram', 'Facebook', 'LinkedIn', 'WhatsApp', 'YouTube', 'Un membre', 'Un événement', 'Autre']
   : ['Website', 'Instagram', 'Facebook', 'LinkedIn', 'WhatsApp', 'YouTube', 'A member', 'An event', 'Other'];
@@ -170,8 +179,11 @@ const sources = lang === 'fr'
           <legend class="jlegend">{j.about}</legend>
 
           <p class="jfield">
-            <label for="motivation">{j.motivation} <span class="jopt">({j.optional})</span></label>
-            <textarea id="motivation" name="motivation" rows="4" maxlength="2000"></textarea>
+            <label for="motivation">{j.motivation}</label>
+            <textarea id="motivation" name="motivation" rows="5" minlength="30" maxlength="2000" required
+                      aria-describedby="motivationAide"></textarea>
+            <span class="jaide" id="motivationAide">{j.motivationHint}</span>
+            <span class="jmsg" data-for="motivation"></span>
           </p>
 
           <p class="jfield">
@@ -187,6 +199,47 @@ const sources = lang === 'fr'
             </select>
           </p>
 
+        </fieldset>
+
+        {/* Vérification de l'identité : depuis décembre 2026, l'association
+            accueille des personnes hors du réseau des fondateurs. */}
+        <fieldset class="jset">
+          <legend class="jlegend">{j.idTitle}</legend>
+          <p class="jintro">{j.idLead}</p>
+
+          <p class="jfield">
+            <label for="piece_type">{j.idType}</label>
+            <select id="piece_type" name="piece_type" required>
+              <option value="">{j.idTypePick}</option>
+              {pieces.map((p) => <option value={p.code}>{p.libelle}</option>)}
+            </select>
+            <span class="jmsg" data-for="piece_type"></span>
+          </p>
+
+          <div class="jgrid">
+            <div class="jfield jfile">
+              <label for="piece_identite">{j.idDoc}</label>
+              <input id="piece_identite" name="piece_identite" type="file" required
+                     accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="pieceAide" />
+              <span class="jaide" id="pieceAide">{j.idDocHint}</span>
+              <img class="japercu" id="apercu_piece" alt="" hidden />
+              <span class="jmsg" data-for="piece_identite"></span>
+            </div>
+            <div class="jfield jfile">
+              <label for="photo">{j.idPhoto}</label>
+              <input id="photo" name="photo" type="file" required accept="image/jpeg,image/png,image/webp"
+                     aria-describedby="photoAide" />
+              <span class="jaide" id="photoAide">{j.idPhotoHint}</span>
+              <img class="japercu japercu--photo" id="apercu_photo" alt="" hidden />
+              <span class="jmsg" data-for="photo"></span>
+            </div>
+          </div>
+
+          <p class="jcheck">
+            <input id="consentement_identite" name="consentement_identite" type="checkbox" required />
+            <label for="consentement_identite">{j.idConsent}</label>
+          </p>
+          <span class="jmsg" data-for="consentement_identite"></span>
         </fieldset>
 
         <fieldset class="jset" id="paiement" tabindex="-1">
@@ -308,6 +361,11 @@ const sources = lang === 'fr'
       rate: j.errRate,
       generic: j.errGeneric,
       submit: j.submit,
+      motivShort: j.errMotivShort,
+      fileSize: j.errFileSize,
+      fileFormat: j.errFileFormat,
+      fileImage: j.errFileImage,
+      saveFail: j.errSave,
     },
   }}
 >
@@ -344,6 +402,47 @@ const sources = lang === 'fr'
       boite.focus({ preventScroll: true });
     }
 
+    // Réduit une photo de téléphone (souvent 3 à 6 Mo) à 2000 px de côté en
+    // JPEG : l'envoi passe sur une connexion mobile lente, et la qualité reste
+    // largement suffisante pour reconnaître une personne ou lire une pièce.
+    // Un PDF, ou une image que le navigateur ne sait pas lire, part tel quel.
+    function compresser(fichier) {
+      return new Promise(function (resoudre) {
+        if (!fichier || !/^image\//.test(fichier.type)) { resoudre(fichier); return; }
+        var url = URL.createObjectURL(fichier);
+        var img = new Image();
+        img.onload = function () {
+          var k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+          if (k === 1 && fichier.type === 'image/jpeg' && fichier.size < 1500000) {
+            URL.revokeObjectURL(url); resoudre(fichier); return;
+          }
+          var c = document.createElement('canvas');
+          c.width = Math.round(img.naturalWidth * k);
+          c.height = Math.round(img.naturalHeight * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob(function (b) {
+            resoudre(b ? new File([b], 'image.jpg', { type: 'image/jpeg' }) : fichier);
+          }, 'image/jpeg', 0.85);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resoudre(fichier); };
+        img.src = url;
+      });
+    }
+
+    // Aperçu immédiat : le candidat voit qu'il a choisi le bon fichier.
+    [['piece_identite', 'apercu_piece'], ['photo', 'apercu_photo']].forEach(function (p) {
+      var champ = document.getElementById(p[0]);
+      var apercu = document.getElementById(p[1]);
+      champ.addEventListener('change', function () {
+        messageDe(p[0], '');
+        var f = champ.files && champ.files[0];
+        if (apercu.src) URL.revokeObjectURL(apercu.src);
+        if (f && /^image\//.test(f.type)) { apercu.src = URL.createObjectURL(f); apercu.hidden = false; }
+        else { apercu.removeAttribute('src'); apercu.hidden = true; }
+      });
+    });
+
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       viderMessages();
@@ -365,6 +464,16 @@ const sources = lang === 'fr'
         limite.setFullYear(limite.getFullYear() - 13);
         if (new Date(d.date_naissance) > limite) { messageDe('date_naissance', msg.young); ok = false; }
       }
+      var motiv = String(d.motivation || '').trim();
+      if (!motiv) { messageDe('motivation', msg.required); ok = false; }
+      else if (motiv.length < 30) { messageDe('motivation', msg.motivShort); ok = false; }
+      if (!d.piece_type) { messageDe('piece_type', msg.required); ok = false; }
+      ['piece_identite', 'photo'].forEach(function (k) {
+        var f = form[k].files && form[k].files[0];
+        if (!f) { messageDe(k, msg.required); ok = false; }
+        else if (k === 'photo' && !/^image\//.test(f.type)) { messageDe(k, msg.fileFormat); ok = false; }
+      });
+      if (!form.consentement_identite.checked) { messageDe('consentement_identite', msg.required); ok = false; }
       if (!form.statuts.checked) { messageDe('statuts', msg.required); ok = false; }
       if (!d.paiement) { messageDe('paiement', msg.method); ok = false; }
 
@@ -375,16 +484,23 @@ const sources = lang === 'fr'
         return;
       }
 
-      d.statuts = true;
-      d.lang = document.documentElement.lang || 'fr';
       bouton.disabled = true;
       bouton.textContent = msg.sending;
 
-      fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(d),
-      })
+      // Envoi en multipart : champs texte + pièce et photo compressées.
+      Promise.all([compresser(form.piece_identite.files[0]), compresser(form.photo.files[0])])
+        .then(function (f) {
+          var envoi = new FormData();
+          Object.keys(d).forEach(function (k) {
+            if (k !== 'piece_identite' && k !== 'photo') envoi.append(k, d[k]);
+          });
+          envoi.set('statuts', '1');
+          envoi.set('consentement_identite', '1');
+          envoi.set('lang', document.documentElement.lang || 'fr');
+          envoi.append('piece_identite', f[0], f[0].name || 'piece');
+          envoi.append('photo', f[1], f[1].name || 'photo.jpg');
+          return fetch(apiUrl, { method: 'POST', headers: { Accept: 'application/json' }, body: envoi });
+        })
         .then(function (r) {
           return r.json().then(function (corps) { return { code: r.status, corps: corps }; });
         })
@@ -414,8 +530,10 @@ const sources = lang === 'fr'
           bouton.textContent = msg.submit;
 
           if (res.code === 422 && res.corps.champs) {
+            var codes = { trop_jeune: msg.young, trop_court: msg.motivShort, taille: msg.fileSize,
+                          format: msg.fileFormat, image: msg.fileImage };
             Object.keys(res.corps.champs).forEach(function (k) {
-              messageDe(k, res.corps.champs[k] === 'trop_jeune' ? msg.young : msg.required);
+              messageDe(k, codes[res.corps.champs[k]] || msg.required);
             });
             erreurGlobale(msg.generic);
             return;
@@ -427,6 +545,7 @@ const sources = lang === 'fr'
             e === 'deja_paye' ? msg.paid :
             e === 'trop_de_tentatives' ? msg.rate :
             e === 'paiement_indisponible' ? msg.payment :
+            e === 'enregistrement_impossible' ? msg.saveFail :
             msg.generic
           );
         })
@@ -775,6 +894,20 @@ const sources = lang === 'fr'
     border-top: 1px solid var(--border-strong);
   }
   .jaide { display: block; margin-top: var(--space-2); font-size: var(--step--1); color: var(--text-muted); }
+
+  /* Vérification de l'identité */
+  .jintro { margin: 0 0 var(--space-5); color: var(--text-muted); max-width: 60ch; }
+  .jfile input[type="file"] {
+    display: block; width: 100%; padding: var(--space-3);
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--white);
+    font: inherit; font-size: var(--step--1); cursor: pointer;
+  }
+  .jfile input[type="file"]:focus-visible { outline: 2px solid var(--yaac-primary); outline-offset: 2px; }
+  .jfile input[type="file"][aria-invalid="true"] { border-color: #b3261e; }
+  .japercu { display: block; margin-top: var(--space-3); max-width: 100%; max-height: 180px;
+             border-radius: var(--radius-md); border: 1px solid var(--border); object-fit: contain; background: var(--bg-subtle); }
+  .japercu[hidden] { display: none; }
+  .japercu--photo { width: 140px; height: 175px; object-fit: cover; }
   .jlink {
     padding: 0;
     border: 0;

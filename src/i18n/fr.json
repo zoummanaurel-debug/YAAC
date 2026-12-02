@@ -251,7 +251,22 @@
     "refDone": "Dès que nous voyons votre paiement, en général sous 48 heures, vous recevez par e-mail votre numéro YAAC, votre carte de membre et le lien du groupe WhatsApp.",
     "omLinkIntro": "Le bouton ouvre l'application Max it d'Orange Money pour régler les 6 000 FCFA.",
     "omLinkButton": "Payer 6 000 FCFA avec Orange Money",
-    "omAltTitle": "Pas d'application Max it, ou vous êtes sur ordinateur ?"
+    "omAltTitle": "Pas d'application Max it, ou vous êtes sur ordinateur ?",
+    "motivationHint": "Dites-nous en quelques phrases pourquoi vous souhaitez rejoindre YAAC et ce que vous aimeriez y apporter (30 caractères minimum).",
+    "idTitle": "Vérification de l'identité",
+    "idLead": "YAAC délivre une carte de membre à son nom : nous vérifions donc l'identité de chaque nouveau membre. Votre pièce et votre photo ne sont jamais publiées ; seul le bureau de l'association peut les consulter.",
+    "idType": "Type de pièce d'identité",
+    "idTypePick": "Choisissez…",
+    "idDoc": "Pièce d'identité (recto)",
+    "idDocHint": "Photo nette ou PDF, 6 Mo maximum. Les informations doivent être lisibles.",
+    "idPhoto": "Photo de vous",
+    "idPhotoHint": "Un portrait de face, visage bien visible, sans lunettes de soleil. Elle peut servir pour votre carte de membre.",
+    "idConsent": "J'accepte que YAAC conserve ma pièce d'identité et ma photo pour vérifier mon adhésion. La pièce est supprimée au plus tard 12 mois après la validation (3 mois si l'adhésion n'aboutit pas) ; je peux demander sa suppression à tout moment à communication@yaac.network.",
+    "errMotivShort": "Développez un peu : 30 caractères minimum.",
+    "errFileSize": "Fichier trop lourd : 6 Mo maximum.",
+    "errFileFormat": "Format non accepté : JPG, PNG ou WebP (PDF aussi pour la pièce).",
+    "errFileImage": "Image trop petite ou illisible : envoyez une photo plus nette (300 px minimum).",
+    "errSave": "Vos fichiers n'ont pas pu être enregistrés. Réessayez dans quelques minutes."
   },
   "donate": {
     "title": "Soutenir YAAC",

@@ -130,6 +130,15 @@ CREATE TABLE IF NOT EXISTS candidature (
   motivation        TEXT             NULL,
   benevolat         VARCHAR(255)     NULL,
   source            VARCHAR(120)     NULL,
+
+  -- Identité (depuis le 02/12/2026, voir migration-2026-12-identite.sql).
+  -- Noms des fichiers rangés hors de public_html, jamais les fichiers eux-mêmes.
+  -- Remis à NULL par _purger_pieces.php à l'issue de la durée de conservation.
+  piece_type            VARCHAR(20)  NULL,
+  piece_fichier         VARCHAR(100) NULL,
+  photo_fichier         VARCHAR(100) NULL,
+  consentement_identite TINYINT(1)   NOT NULL DEFAULT 0,
+
   statuts_acceptes  TINYINT(1)   NOT NULL DEFAULT 0,
 
   -- Rempli par le webhook quand la vente aboutit. NULL = pas encore payé.

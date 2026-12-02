@@ -322,3 +322,44 @@ E-mail à `paiement.notifier` : nom, numéro qui a payé, lien signé
   `src/data/paiement.ts`. Lien Wave vide : l'option Wave n'est pas proposée.
 - `config.php` (serveur) : ajouter le bloc `paiement` de `config.example.php`.
   Sans lui, les déclarations partent à `mail.reply_to` et le montant vaut 6 000.
+
+## Identité du candidat (depuis le 02/12/2026)
+
+Depuis que YAAC accueille des personnes hors du réseau des fondateurs, le
+formulaire exige une **motivation** (30 caractères minimum), une **pièce
+d'identité** (CNI, passeport, carte consulaire, titre de séjour ou permis ;
+JPG, PNG, WebP ou PDF, 6 Mo maximum), une **photo** du candidat et son
+**consentement** explicite à leur conservation.
+
+```
+/devenir-membre/  — envoi multipart (photos compressées à 2000 px dans le navigateur)
+   │  POST /api/adhesion-init.php
+   │  → contrôle : signature binaire du fichier, taille, dimensions >= 300 px
+   │  → fichiers rangés HORS de public_html (pieces.dossier), nom aléatoire,
+   │    images réencodées par GD (métadonnées GPS effacées)
+   │  → candidature écrite avec piece_type, piece_fichier, photo_fichier
+   │  → e-mail « Nouvelle demande d'adhésion » au bureau (paiement.notifier),
+   │    avec motivation et liens signés valables 30 jours
+   ▼
+/api/piece.php?j=…&r=identite|photo&e=…&s=…   (lien signé, expirant, jamais en cache)
+/api/valider.php                               (photo, pièce et motivation affichées
+                                                avant de valider un paiement Wave/OM)
+```
+
+### Mise en service (dans cet ordre)
+
+1. **Base** : exécuter `db/migration-2026-12-identite.sql` dans phpMyAdmin.
+   Sans ces colonnes, le formulaire échoue : à faire AVANT la publication.
+2. **config.php** sur le serveur : ajouter le bloc `pieces` de
+   `config.example.php` (dossier hors de public_html).
+3. **Cron Hostinger** (quotidien) : `php ~/public_html/api/_purger_pieces.php`.
+   Demande non payée : pièce et photo supprimées après 3 mois. Membre :
+   pièce supprimée après 12 mois, photo conservée.
+
+### Protection des données
+
+Pièces d'identité et photos sont des données personnelles. Au Sénégal, leur
+traitement relève de la loi n° 2008-12 et de la CDP (Commission de protection
+des données personnelles) ; au Bénin, de l'APDP. Une déclaration du
+traitement auprès de la CDP est à prévoir. Le formulaire informe le candidat
+de la finalité, de la durée de conservation et de son droit de suppression.

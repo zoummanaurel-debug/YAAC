@@ -87,8 +87,25 @@ return [
         // Montant de l'adhésion en FCFA, rappelé dans l'e-mail au trésorier.
         'montant'  => 6000,
 
-        // Qui reçoit les déclarations de paiement à vérifier. Vide : reply_to.
+        // Qui reçoit les déclarations de paiement à vérifier ET les nouvelles
+        // demandes d'adhésion (avec photo et pièce d'identité). Vide : reply_to.
         'notifier' => 'communication@yaac.network',
+    ],
+
+    // ---------------------------------------------------------------------
+    // Pièces d'identité et photos des candidats (données sensibles)
+    //
+    // `dossier` DOIT être hors de public_html : par défaut, à côté du journal.
+    // Le dossier est créé au premier envoi, en accès 0700.
+    // Purge automatique : tâche cron quotidienne sur _purger_pieces.php.
+    // ---------------------------------------------------------------------
+    'pieces' => [
+        'dossier'                    => __DIR__ . '/../../yaac-pieces',
+        'taille_max_mo'              => 6,
+        // Demande jamais payée : pièce et photo supprimées après N mois.
+        'conservation_abandon_mois'  => 3,
+        // Membre validé : pièce d'identité supprimée après N mois (photo gardée).
+        'conservation_identite_mois' => 12,
     ],
 
     // ---------------------------------------------------------------------

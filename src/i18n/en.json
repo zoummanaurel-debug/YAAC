@@ -251,7 +251,22 @@
     "refDone": "As soon as we see your payment, usually within 48 hours, you will receive your YAAC number, your membership card and the WhatsApp group link by email.",
     "omLinkIntro": "The button opens Orange Money's Max it app to pay the 6,000 FCFA.",
     "omLinkButton": "Pay 6,000 FCFA with Orange Money",
-    "omAltTitle": "No Max it app, or on a computer?"
+    "omAltTitle": "No Max it app, or on a computer?",
+    "motivationHint": "Tell us in a few sentences why you want to join YAAC and what you would like to bring (30 characters minimum).",
+    "idTitle": "Identity check",
+    "idLead": "YAAC issues a membership card in its name, so we verify the identity of every new member. Your ID and photo are never published; only the association's board can view them.",
+    "idType": "Type of ID",
+    "idTypePick": "Choose…",
+    "idDoc": "ID document (front)",
+    "idDocHint": "Sharp photo or PDF, 6 MB maximum. The details must be readable.",
+    "idPhoto": "Photo of yourself",
+    "idPhotoHint": "A front-facing portrait, face clearly visible, no sunglasses. It may be used for your membership card.",
+    "idConsent": "I agree that YAAC keeps my ID document and photo to verify my membership. The ID is deleted no later than 12 months after approval (3 months if the membership is not completed); I can ask for its deletion at any time at communication@yaac.network.",
+    "errMotivShort": "Please say a little more: 30 characters minimum.",
+    "errFileSize": "File too large: 6 MB maximum.",
+    "errFileFormat": "Format not accepted: JPG, PNG or WebP (PDF also allowed for the ID).",
+    "errFileImage": "Image too small or unreadable: please send a sharper photo (300 px minimum).",
+    "errSave": "Your files could not be saved. Please try again in a few minutes."
   },
   "donate": {
     "title": "Support YAAC",

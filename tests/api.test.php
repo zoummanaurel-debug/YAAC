@@ -3,6 +3,7 @@ require __DIR__ . '/_lib.php';
 require __DIR__ . '/_mail.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_wave.php';
+require __DIR__ . '/_identite.php';
 
 $ok = 0; $ko = 0;
 function t(string $nom, bool $cond, string $detail = '') {
@@ -128,6 +129,49 @@ t('secret vide refuse',                   !yaac_signature_wave_valide($wc, "t=$w
 t('Wave inactif sans cles',               !yaac_wave_actif($cfg));
 t('Wave actif avec les deux cles',        yaac_wave_actif(['wave' => ['api_key' => 'k', 'webhook_secret' => 's']]));
 t('Wave inactif avec une seule cle',      !yaac_wave_actif(['wave' => ['api_key' => 'k', 'webhook_secret' => '']]));
+
+echo "\n== Piece d'identite et photo ==\n";
+/** PNG minimal (en-tete IHDR suffisant pour getimagesize). */
+function png_factice(int $l, int $h): string {
+    $ihdr = pack('NNCCCCC', $l, $h, 8, 2, 0, 0, 0);
+    return "\x89PNG\r\n\x1A\n" . pack('N', 13) . 'IHDR' . $ihdr . pack('N', crc32('IHDR' . $ihdr)) . str_repeat("\0", 64);
+}
+/** Simule une entree de $_FILES. */
+function fichier_factice(string $contenu): array {
+    $tmp = tempnam(sys_get_temp_dir(), 'yaac');
+    file_put_contents($tmp, $contenu);
+    return ['tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => strlen($contenu), 'name' => 'x'];
+}
+$cfgp = ['pieces' => ['taille_max_mo' => 1, 'dossier' => sys_get_temp_dir() . '/yaac-pieces-test']];
+$code = static function (?array $f, string $role) use ($cfgp): string {
+    try { return yaac_controler_piece($f, $role, $cfgp); } catch (InvalidArgumentException $e) { return 'err:' . $e->getMessage(); }
+};
+t('format JPEG reconnu',                  yaac_format_fichier("\xFF\xD8\xFF\xE0abc") === 'jpeg');
+t('format PNG reconnu',                   yaac_format_fichier("\x89PNG\r\n\x1A\nxxxx") === 'png');
+t('format WebP reconnu',                  yaac_format_fichier('RIFF1234WEBPVP8 ') === 'webp');
+t('format PDF reconnu',                   yaac_format_fichier('%PDF-1.7 ') === 'pdf');
+t('format inconnu refuse',                yaac_format_fichier('<?php echo 1;') === null);
+t('photo PNG 400x500 acceptee',           $code(fichier_factice(png_factice(400, 500)), 'photo') === 'png');
+t('photo trop petite refusee',            $code(fichier_factice(png_factice(120, 160)), 'photo') === 'err:image');
+t('PDF accepte comme piece',              $code(fichier_factice('%PDF-1.4 contenu'), 'identite') === 'pdf');
+t('PDF refuse comme photo',               $code(fichier_factice('%PDF-1.4 contenu'), 'photo') === 'err:format');
+t('script deguise refuse',                $code(fichier_factice('<?php system($_GET[1]);'), 'identite') === 'err:format');
+t('fichier trop lourd refuse',            $code(fichier_factice('%PDF-' . str_repeat('a', 1100000)), 'identite') === 'err:taille');
+t('fichier absent = requis',              $code(null, 'photo') === 'err:requis');
+t('envoi tronque par PHP = taille',       $code(['error' => UPLOAD_ERR_INI_SIZE, 'tmp_name' => ''], 'photo') === 'err:taille');
+$jp = str_repeat('a', 32);
+$exp = time() + 3600;
+t('lien de piece : signature valide',     yaac_signature_piece_ok($jp, 'photo', $exp, yaac_signature_piece($jp, 'photo', $exp)));
+t('lien de piece : role echange refuse',  !yaac_signature_piece_ok($jp, 'identite', $exp, yaac_signature_piece($jp, 'photo', $exp)));
+t('lien de piece : expiration allongee',  !yaac_signature_piece_ok($jp, 'photo', $exp + 86400, yaac_signature_piece($jp, 'photo', $exp)));
+t('lien de piece : expire refuse',        !yaac_signature_piece_ok($jp, 'photo', $exp, yaac_signature_piece($jp, 'photo', $exp), $exp + 1));
+$lien = yaac_lien_piece($jp, 'photo', yaac_config(), 30);
+t('lien de piece : URL du site',          strpos($lien, '/api/piece.php?j=' . $jp . '&r=photo&e=') !== false);
+$nomp = yaac_ranger_piece(fichier_factice('%PDF-1.4 test'), 'pdf', $jp, 'identite', $cfgp);
+t('rangement : nom aleatoire controle',   (bool) preg_match('/^a{32}-identite-[0-9a-f]{12}\.pdf$/', $nomp));
+t('rangement : dossier verrouille',       is_file($cfgp['pieces']['dossier'] . '/.htaccess'));
+yaac_supprimer_pieces([$nomp, '../../config.php'], $cfgp);
+t('suppression du fichier',               !is_file($cfgp['pieces']['dossier'] . '/' . $nomp));
 
 printf("\n---- %d reussis, %d echecs ----\n", $ok, $ko);
 exit($ko === 0 ? 0 : 1);

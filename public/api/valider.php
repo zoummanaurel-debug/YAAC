@@ -15,6 +15,7 @@ declare(strict_types=1);
 require __DIR__ . '/_lib.php';
 require __DIR__ . '/_mail.php';
 require __DIR__ . '/_membre.php';
+require __DIR__ . '/_identite.php';
 
 $config = yaac_config();
 
@@ -83,15 +84,31 @@ if ($methode !== 'POST') {
     foreach (['j' => $jeton, 'm' => $mode, 's' => $signature] as $k => $v) {
         $champs .= '<input type="hidden" name="' . $k . '" value="' . $h($v) . '">';
     }
+    // Identité : photo affichée, pièce en lien (liens signés, valables 1 jour).
+    $identite = '';
+    if (!empty($c['photo_fichier'])) {
+        $identite .= '<p><img src="' . $h(yaac_lien_piece($jeton, 'photo', $config, 1)) . '" alt="Photo du candidat" '
+            . 'style="width:160px;height:200px;object-fit:cover;border-radius:8px;display:block"></p>';
+    }
+    if (!empty($c['piece_fichier'])) {
+        $identite .= '<p><a href="' . $h(yaac_lien_piece($jeton, 'identite', $config, 1)) . '" target="_blank" rel="noopener">'
+            . 'Voir la pièce d\'identité (' . $h(YAAC_PIECES_TYPES[$c['piece_type'] ?? ''] ?? 'pièce') . ')</a></p>';
+    }
+    if (!empty($c['motivation'])) {
+        $identite .= '<p><strong>Motivation</strong><br>' . nl2br($h((string) $c['motivation'])) . '</p>';
+    }
+
     $page(200, 'Valider un paiement ' . $libelle,
-        '<dl>'
+        $identite
+        . '<dl>'
         . '<dt>Nom</dt><dd>' . $h($nom) . '</dd>'
         . '<dt>E-mail</dt><dd>' . $h($c['email']) . '</dd>'
         . '<dt>Téléphone</dt><dd>' . $h(trim(($c['tel_pays'] ?? '') . ' ' . ($c['telephone'] ?? ''))) . '</dd>'
         . '<dt>Montant</dt><dd>' . $h($montant) . '</dd>'
         . '</dl>'
         . '<p><strong>Vérifiez sur le compte ' . $h($libelle) . '</strong> qu\'un paiement de ' . $h($montant)
-        . ' est bien arrivé depuis le numéro indiqué dans l\'e-mail avant de valider.</p>'
+        . ' est bien arrivé depuis le numéro indiqué dans l\'e-mail avant de valider.'
+        . ($identite !== '' ? ' Vérifiez aussi que la photo et la pièce correspondent au nom ci-dessous.' : '') . '</p>'
         . '<form method="post" action="">' . $champs
         . '<button type="submit">Le paiement est arrivé — valider et envoyer la carte</button></form>'
         . '<p class="note">La validation attribue un numéro YAAC et envoie la carte de membre par e-mail. '
