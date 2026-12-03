@@ -139,6 +139,15 @@ CREATE TABLE IF NOT EXISTS candidature (
   photo_fichier         VARCHAR(100) NULL,
   consentement_identite TINYINT(1)   NOT NULL DEFAULT 0,
 
+  -- Paiement constaté. Le membre n'est créé qu'à l'approbation du bureau :
+  -- payé et en attente = paye_le renseigné, membre_id vide.
+  paye_le               DATETIME     NULL,
+  paiement_mode         VARCHAR(10)  NULL,
+  paiement_ref          VARCHAR(64)  NULL,
+  paiement_licence      VARCHAR(64)  NULL,
+  paiement_montant      INT UNSIGNED NULL,
+  paiement_devise       CHAR(3)      NULL,
+
   statuts_acceptes  TINYINT(1)   NOT NULL DEFAULT 0,
 
   -- Rempli par le webhook quand la vente aboutit. NULL = pas encore payé.
@@ -151,6 +160,7 @@ CREATE TABLE IF NOT EXISTS candidature (
   KEY idx_candidature_email (email),
   KEY idx_candidature_membre (membre_id),
   KEY idx_candidature_cree (cree_le),
+  KEY idx_candidature_paye (paye_le),
   CONSTRAINT fk_candidature_membre
     FOREIGN KEY (membre_id) REFERENCES membre (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

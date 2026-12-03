@@ -11,12 +11,17 @@
  * carte. C'était le défaut central de l'ancien flux Power Automate, où la
  * colonne « Paiement » était écrite « En attente » puis corrigée à la main —
  * pendant que la carte, elle, était déjà partie.
+ *
+ * Depuis le 03/12/2026, la vente n'attribue plus le numéro elle-même : elle
+ * enregistre le paiement sur la candidature et demande au bureau de vérifier
+ * l'identité (valider.php). Le numéro et la carte suivent l'approbation.
  */
 
 declare(strict_types=1);
 
 require __DIR__ . '/_lib.php';
 require __DIR__ . '/_mail.php';
+require __DIR__ . '/_membre.php';
 
 $config = yaac_config();
 
@@ -137,7 +142,7 @@ if (in_array($evenement, ['license.expired', 'license.revoked'], true)) {
 }
 
 // ---------------------------------------------------------------------
-// 5. Vente confirmée : création du membre
+// 5. Vente confirmée : paiement enregistré, membre créé après approbation
 // ---------------------------------------------------------------------
 if ($evenement !== 'successful.sale') {
     $terminer('ignore', 'événement non traité : ' . $evenement, 200, ['statut' => 'ignore']);
@@ -211,8 +216,6 @@ if ($candidature === null) {
 }
 
 $montants = is_array($vente['amounts'] ?? null) ? $vente['amounts'] : [];
-$aujourdhui = new DateTimeImmutable('today');
-$expiration = $aujourdhui->modify('+' . (int) $config['adhesion']['validite_annees'] . ' years');
 
 // La candidature prime sur la charge Chariow quand elle existe : le visiteur
 // y a saisi son nom lui-même, alors que Chariow ne connaît que ce que le
@@ -222,106 +225,44 @@ if ($candidature !== null) {
     $nom    = $candidature['nom'] !== ''    ? $candidature['nom']    : $nom;
 }
 
-$membre = [
-    'prenom'          => $prenom,
-    'nom'             => $nom,
-    'email'           => $email,
-    'telephone'       => $candidature['telephone']
-        ?? ($champ($client, ['phone', 'phone_number', 'telephone']) ?: null),
-    'pays'            => $candidature['pays_residence']
-        ?? ($champ($client, ['country', 'country_code', 'pays']) ?: null),
-    'naissance'       => $candidature['date_naissance'] ?? null,
-    'pays_origine'    => $candidature['pays_origine'] ?? null,
-    'motivation'      => $candidature['motivation'] ?? null,
-    'benevolat'       => $candidature['benevolat'] ?? null,
-    'source'          => $candidature['source'] ?? null,
-    'statuts'         => $candidature !== null ? (int) $candidature['statuts_acceptes'] : 0,
-    'role'            => (string) $config['adhesion']['role_defaut'],
-    'date_adhesion'   => $aujourdhui->format('Y-m-d'),
-    'date_expiration' => $expiration->format('Y-m-d'),
-    'sale_id'         => $champ($vente, ['id', 'sale_id']) ?: null,
-    'licence'         => $champ(is_array($charge['license'] ?? null) ? $charge['license'] : [], ['id', 'key']) ?: null,
-    'montant'         => isset($montants['value']) ? (int) round((float) $montants['value'] * 100) : null,
-    'devise'          => $champ($montants, ['currency']) ?: null,
-];
-
 // ---------------------------------------------------------------------
-// 6. Attribution du numéro et écriture, en transaction
+// 6. Depuis le 03/12/2026 : le paiement est enregistré sur la candidature,
+//    et le membre n'est créé qu'après l'approbation du bureau (vérification
+//    de l'identité, valider.php). Le paiement est acquis et non remboursable.
 // ---------------------------------------------------------------------
-try {
-    $pdo->beginTransaction();
+$sale_id = $champ($vente, ['id', 'sale_id']) ?: null;
+$licence = $champ(is_array($charge['license'] ?? null) ? $charge['license'] : [], ['id', 'key']) ?: null;
+$montant = isset($montants['value']) ? (int) round((float) $montants['value'] * 100) : null;
+$devise  = $champ($montants, ['currency']) ?: null;
 
-    $membre['numero'] = yaac_prochain_numero($pdo);
-
-    $pdo->prepare(
-        'INSERT INTO membre
-           (numero, prenom, nom, email, telephone, date_naissance,
-            pays_origine, pays_residence, motivation, benevolat, source,
-            statuts_acceptes, role, date_adhesion, date_expiration, statut,
-            chariow_sale_id, chariow_license, montant_centimes, devise)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([
-        $membre['numero'], $membre['prenom'], $membre['nom'], $membre['email'],
-        $membre['telephone'], $membre['naissance'],
-        $membre['pays_origine'], $membre['pays'], $membre['motivation'],
-        $membre['benevolat'], $membre['source'], $membre['statuts'],
-        $membre['role'], $membre['date_adhesion'], $membre['date_expiration'], 'actif',
-        $membre['sale_id'], $membre['licence'], $membre['montant'], $membre['devise'],
-    ]);
-
-    // Referme la candidature : sans ce lien, elle resterait comptée comme un
-    // abandon avant paiement.
-    if ($candidature !== null) {
-        $pdo->prepare('UPDATE candidature SET membre_id = ? WHERE id = ?')
-            ->execute([(int) $pdo->lastInsertId(), (int) $candidature['id']]);
-    }
-
-    $pdo->commit();
-} catch (PDOException $e) {
-    $pdo->rollBack();
-
-    // Doublon : même e-mail ou même vente déjà enregistrée. Ce n'est pas une
-    // erreur — c'est précisément la protection voulue contre la personne qui
-    // resoumet, et contre une réémission Chariow avec un nouveau delivery_id.
-    if ($e->getCode() === '23000') {
-        yaac_log('adhesion_doublon', ['email' => $email, 'sale' => $membre['sale_id']]);
-        $terminer('ignore', 'membre déjà enregistré', 200, ['statut' => 'deja_membre']);
-    }
-
-    yaac_log('adhesion_insertion_echouee', ['message' => $e->getMessage()]);
-    // 500 : Chariow réémettra, et le verrou d'idempotence autorise le rejeu.
-    $terminer('erreur', 'insertion échouée', 500, ['erreur' => 'insertion_echouee']);
+$deja = $pdo->prepare('SELECT numero FROM membre WHERE email = ? OR (chariow_sale_id IS NOT NULL AND chariow_sale_id = ?) LIMIT 1');
+$deja->execute([$email, (string) $sale_id]);
+if ($deja->fetchColumn() !== false) {
+    $terminer('ignore', 'membre déjà enregistré', 200, ['statut' => 'deja_membre']);
 }
 
-// ---------------------------------------------------------------------
-// 7. Envoi de la carte
-//
-// Après le commit, à dessein : si le SMTP tombe, le membre existe quand même
-// et l'envoi est rejouable. L'inverse — envoyer puis écrire — perdrait le
-// membre et laisserait une carte dans la nature.
-// ---------------------------------------------------------------------
-$envoi = yaac_envoyer_carte($membre);
+// Vente sans formulaire (créée à la main dans Chariow) : on ouvre un dossier
+// à partir des données Chariow. Il n'a ni pièce ni photo : le bureau en est
+// averti et doit les demander avant d'approuver.
+if ($candidature === null) {
+    $pdo->prepare(
+        'INSERT INTO candidature (jeton, prenom, nom, email, telephone, pays_residence, statuts_acceptes)
+         VALUES (?, ?, ?, ?, ?, ?, 0)'
+    )->execute([
+        bin2hex(random_bytes(16)), $prenom, $nom, $email,
+        $champ($client, ['phone', 'phone_number', 'telephone']) ?: null,
+        $champ($client, ['country', 'country_code', 'pays']) ?: null,
+    ]);
+    $req = $pdo->prepare('SELECT * FROM candidature WHERE id = ?');
+    $req->execute([(int) $pdo->lastInsertId()]);
+    $candidature = $req->fetch();
+    yaac_log('vente_sans_candidature_dossier_ouvert', ['email' => $email, 'sale' => $sale_id]);
+}
 
-$pdo->prepare(
-    'UPDATE membre SET carte_envoyee_le = ?, carte_erreur = ? WHERE numero = ?'
-)->execute([
-    $envoi['ok'] ? gmdate('Y-m-d H:i:s') : null,
-    $envoi['ok'] ? null : $envoi['erreur'],
-    $membre['numero'],
-]);
-
-yaac_log('adhesion_creee', [
-    'numero'      => $membre['numero'],
-    'email'       => $email,
-    'carte_envoyee' => $envoi['ok'],
-]);
-
-// 200 même si l'e-mail a échoué : le membre est enregistré, et faire
-// réémettre Chariow ne referait pas partir l'e-mail — l'insertion suivante
-// serait rejetée en doublon. L'échec est visible dans `carte_erreur`.
+$nouveau = yaac_enregistrer_paiement($pdo, $candidature, 'chariow', $sale_id, $licence, $montant, $devise, $config);
 $terminer(
     'traite',
-    'membre ' . $membre['numero'] . ($envoi['ok'] ? '' : ' — e-mail en échec'),
+    $nouveau ? 'paiement enregistré, en attente d\'approbation' : 'paiement déjà enregistré',
     200,
-    ['statut' => 'ok', 'numero' => $membre['numero'], 'carte_envoyee' => $envoi['ok']]
+    ['statut' => $nouveau ? 'en_attente_approbation' : 'deja_enregistre']
 );

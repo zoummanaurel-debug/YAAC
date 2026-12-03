@@ -52,7 +52,7 @@ $signature = is_string($src['s'] ?? null) ? $src['s'] : '';
 
 if (
     !preg_match('/^[0-9a-f]{32}$/', $jeton)
-    || !isset(YAAC_PAIEMENTS_MANUELS[$mode])
+    || !yaac_mode_validation_connu($mode)
     || !yaac_signature_validation_ok($jeton, $mode, $signature)
 ) {
     yaac_log('validation_lien_invalide', ['ip' => $_SERVER['REMOTE_ADDR'] ?? '?']);
@@ -75,7 +75,14 @@ if ($c['membre_id'] !== null) {
         . $h((string) $num->fetchColumn()) . '</strong>. Rien à faire.</p>');
 }
 
-$libelle = YAAC_PAIEMENTS_MANUELS[$mode];
+$libelle = yaac_libelle_paiement($mode);
+
+// Paiement confirmé par webhook (carte, Wave en ligne) : il doit être enregistré.
+$automatique = isset(YAAC_PAIEMENTS_AUTOMATIQUES[$mode]);
+if ($automatique && empty($c['paye_le'])) {
+    $page(409, 'Paiement non confirmé', '<p class="ko">Aucun paiement confirmé n\'est enregistré pour cette '
+        . 'demande. Rien ne peut être approuvé pour l\'instant.</p>');
+}
 $montant = number_format(yaac_montant_adhesion($config), 0, ',', ' ') . ' FCFA';
 $nom     = trim($c['prenom'] . ' ' . $c['nom']);
 
@@ -98,7 +105,8 @@ if ($methode !== 'POST') {
         $identite .= '<p><strong>Motivation</strong><br>' . nl2br($h((string) $c['motivation'])) . '</p>';
     }
 
-    $page(200, 'Valider un paiement ' . $libelle,
+    $sans_identite = empty($c['photo_fichier']) || empty($c['piece_fichier']);
+    $page(200, ($automatique ? 'Approuver une adhésion — ' : 'Valider un paiement ') . $libelle,
         $identite
         . '<dl>'
         . '<dt>Nom</dt><dd>' . $h($nom) . '</dd>'
@@ -106,13 +114,21 @@ if ($methode !== 'POST') {
         . '<dt>Téléphone</dt><dd>' . $h(trim(($c['tel_pays'] ?? '') . ' ' . ($c['telephone'] ?? ''))) . '</dd>'
         . '<dt>Montant</dt><dd>' . $h($montant) . '</dd>'
         . '</dl>'
-        . '<p><strong>Vérifiez sur le compte ' . $h($libelle) . '</strong> qu\'un paiement de ' . $h($montant)
-        . ' est bien arrivé depuis le numéro indiqué dans l\'e-mail avant de valider.'
-        . ($identite !== '' ? ' Vérifiez aussi que la photo et la pièce correspondent au nom ci-dessous.' : '') . '</p>'
+        . ($automatique
+            ? '<p class="ok"><strong>Paiement confirmé automatiquement</strong> le ' . $h((string) $c['paye_le'])
+              . '. Il est acquis et non remboursable.</p>'
+              . '<p><strong>Vérifiez l\'identité</strong> : la photo et la pièce doivent correspondre au nom indiqué.</p>'
+            : '<p><strong>Vérifiez sur le compte ' . $h($libelle) . '</strong> qu\'un paiement de ' . $h($montant)
+              . ' est bien arrivé depuis le numéro indiqué dans l\'e-mail, puis que la photo et la pièce '
+              . 'correspondent au nom indiqué.</p>')
+        . ($sans_identite ? '<p class="ko">Dossier incomplet : il manque la pièce d\'identité ou la photo. '
+              . 'Demandez-les au candidat avant d\'approuver.</p>' : '')
         . '<form method="post" action="">' . $champs
-        . '<button type="submit">Le paiement est arrivé — valider et envoyer la carte</button></form>'
-        . '<p class="note">La validation attribue un numéro YAAC et envoie la carte de membre par e-mail. '
-        . 'Si le paiement n\'est pas arrivé, fermez simplement cette page.</p>'
+        . '<button type="submit">' . ($automatique ? 'Identité vérifiée — approuver et envoyer la carte'
+                                                    : 'Paiement et identité vérifiés — valider et envoyer la carte')
+        . '</button></form>'
+        . '<p class="note">L\'approbation attribue un numéro YAAC et envoie la carte de membre par e-mail. '
+        . 'En cas de doute sur l\'identité, fermez cette page et contactez le candidat.</p>'
     );
 }
 

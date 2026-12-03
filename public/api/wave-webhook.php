@@ -99,21 +99,19 @@ if ($c['membre_id'] !== null) {
 
 $transaction = (string) ($data['transaction_id'] ?? $data['id'] ?? $jeton);
 
+// Depuis le 03/12/2026 : le paiement est enregistré, le bureau vérifie
+// l'identité, et c'est son approbation (valider.php) qui crée le membre.
 try {
-    $res = yaac_creer_membre_manuel($pdo, $c, 'wave', $config, $transaction);
+    $nouveau = yaac_enregistrer_paiement($pdo, $c, 'wave_api', $transaction, null, $montant * 100, 'XOF', $config);
 } catch (PDOException $e) {
-    if ($e->getCode() === '23000') {
-        yaac_log('wave_doublon', ['email' => $c['email'], 'transaction' => $transaction]);
-        $terminer('ignore', 'membre déjà enregistré', 200, ['statut' => 'deja_membre']);
-    }
-    yaac_log('wave_insertion_echouee', ['message' => $e->getMessage()]);
+    yaac_log('wave_enregistrement_echoue', ['message' => $e->getMessage()]);
     // 500 : Wave réessaiera, et le verrou d'idempotence autorise le rejeu.
-    $terminer('erreur', 'insertion échouée', 500, ['erreur' => 'insertion_echouee']);
+    $terminer('erreur', 'enregistrement échoué', 500, ['erreur' => 'enregistrement_echoue']);
 }
 
 $terminer(
     'traite',
-    'membre ' . $res['numero'] . ($res['carte_envoyee'] ? '' : ' — e-mail en échec'),
+    $nouveau ? 'paiement enregistré, en attente d\'approbation' : 'paiement déjà enregistré',
     200,
-    ['statut' => 'ok', 'numero' => $res['numero'], 'carte_envoyee' => $res['carte_envoyee']]
+    ['statut' => $nouveau ? 'en_attente_approbation' : 'deja_enregistre']
 );

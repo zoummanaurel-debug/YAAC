@@ -173,5 +173,17 @@ t('rangement : dossier verrouille',       is_file($cfgp['pieces']['dossier'] . '
 yaac_supprimer_pieces([$nomp, '../../config.php'], $cfgp);
 t('suppression du fichier',               !is_file($cfgp['pieces']['dossier'] . '/' . $nomp));
 
+echo "\n== Approbation du bureau (tous moyens de paiement) ==\n";
+t('mode OM accepte',                      yaac_mode_validation_connu('om'));
+t('mode Wave manuel accepte',             yaac_mode_validation_connu('wave'));
+t('mode carte (Chariow) accepte',         yaac_mode_validation_connu('chariow'));
+t('mode Wave en ligne accepte',           yaac_mode_validation_connu('wave_api'));
+t('mode inconnu refuse',                  !yaac_mode_validation_connu('paypal'));
+t('libelle carte',                        yaac_libelle_paiement('chariow') === 'Carte bancaire (Chariow)');
+$lv = yaac_lien_validation($jp, 'chariow', yaac_config());
+parse_str((string) parse_url($lv, PHP_URL_QUERY), $q);
+t('lien d\'approbation carte signe',      yaac_signature_validation_ok($jp, 'chariow', (string) $q['s']));
+t('signature carte refusee pour OM',      !yaac_signature_validation_ok($jp, 'om', (string) $q['s']));
+
 printf("\n---- %d reussis, %d echecs ----\n", $ok, $ko);
 exit($ko === 0 ? 0 : 1);

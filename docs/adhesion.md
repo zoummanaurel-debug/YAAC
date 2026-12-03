@@ -363,3 +363,23 @@ traitement relève de la loi n° 2008-12 et de la CDP (Commission de protection
 des données personnelles) ; au Bénin, de l'APDP. Une déclaration du
 traitement auprès de la CDP est à prévoir. Le formulaire informe le candidat
 de la finalité, de la durée de conservation et de son droit de suppression.
+
+## Approbation systématique par le bureau (depuis le 03/12/2026)
+
+Le paiement est réglé à l'inscription et n'est pas remboursable (annoncé dans
+le formulaire et dans la case des statuts). La carte, elle, ne part qu'après
+la vérification de l'identité, quel que soit le moyen de paiement :
+
+| Moyen | Paiement constaté par | Carte envoyée par |
+|---|---|---|
+| Carte bancaire (Chariow) | webhook `adhesion.php` → `candidature.paye_le` | clic « Approuver » sur `valider.php?m=chariow` |
+| Wave en ligne (API) | webhook `wave-webhook.php` → `candidature.paye_le` | clic « Approuver » sur `valider.php?m=wave_api` |
+| Wave manuel, Orange Money | le trésorier (`valider.php?m=wave|om`) | le même clic, qui vaut paiement ET identité vérifiés |
+
+Le numéro YAAC n'est attribué qu'à l'approbation. Une vente Chariow sans
+formulaire ouvre un dossier sans pièce : le bureau est averti de les demander.
+Un candidat payé en attente qui resoumet le formulaire est arrêté
+(`en_attente_approbation`) pour ne pas payer deux fois.
+
+Demandes payées en attente : `SELECT prenom, nom, email, paiement_mode, paye_le
+FROM candidature WHERE paye_le IS NOT NULL AND membre_id IS NULL;`

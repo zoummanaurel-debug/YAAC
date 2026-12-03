@@ -261,6 +261,7 @@ const sources = lang === 'fr'
             </label>
           </div>
           <span class="jmsg" data-for="paiement"></span>
+          <p class="jaide jremb">{j.payRefund}</p>
         </fieldset>
 
         {/* Piège à robots : retiré de l'ordre de tabulation et masqué aux
@@ -366,6 +367,7 @@ const sources = lang === 'fr'
       fileFormat: j.errFileFormat,
       fileImage: j.errFileImage,
       saveFail: j.errSave,
+      pending: j.errPending,
     },
   }}
 >
@@ -546,6 +548,7 @@ const sources = lang === 'fr'
             e === 'trop_de_tentatives' ? msg.rate :
             e === 'paiement_indisponible' ? msg.payment :
             e === 'enregistrement_impossible' ? msg.saveFail :
+            e === 'en_attente_approbation' ? msg.pending :
             msg.generic
           );
         })
@@ -894,6 +897,8 @@ const sources = lang === 'fr'
     border-top: 1px solid var(--border-strong);
   }
   .jaide { display: block; margin-top: var(--space-2); font-size: var(--step--1); color: var(--text-muted); }
+
+  .jremb { margin-top: var(--space-4); font-weight: 500; color: var(--text); }
 
   /* Vérification de l'identité */
   .jintro { margin: 0 0 var(--space-5); color: var(--text-muted); max-width: 60ch; }

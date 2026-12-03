@@ -133,6 +133,14 @@ if (($numero = $deja->fetchColumn()) !== false) {
     yaac_json(409, ['erreur' => 'deja_membre', 'numero' => $numero]);
 }
 
+// Déjà payé, en attente de l'approbation du bureau : un second formulaire
+// mènerait à un second paiement, non remboursable.
+$attente = $pdo->prepare('SELECT 1 FROM candidature WHERE email = ? AND paye_le IS NOT NULL AND membre_id IS NULL LIMIT 1');
+$attente->execute([$email]);
+if ($attente->fetchColumn() !== false) {
+    yaac_json(409, ['erreur' => 'en_attente_approbation']);
+}
+
 // Garde-fou de débit : au-delà de 5 candidatures par heure et par adresse IP,
 // on arrête. Sans ça, le formulaire devient un robinet à appels facturés vers
 // l'API Chariow.
