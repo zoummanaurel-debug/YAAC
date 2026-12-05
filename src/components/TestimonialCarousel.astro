@@ -11,7 +11,8 @@ const t = useTranslations(lang);
 // Les identifiants sont la seule donnée propre au composant ; le libellé
 // accessible est traduit, sinon un lecteur d'écran anglophone annonce
 // « témoignage » en français.
-const videoIds = ['D8LZC2wvi5I', 'RF28Kf2TErI', 'i3p7r5nu-y8', 'qhW_5tUfGjg'];
+// Les plus récentes en premier : nettoyage de Malibu plage (28/11/2026).
+const videoIds = ['coGAeL6-vGY', 'Cz_R6qt9b64', 'D8LZC2wvi5I', 'RF28Kf2TErI', 'i3p7r5nu-y8', 'qhW_5tUfGjg'];
 ---
 <section class="section testi">
   <div class="container">
@@ -67,7 +68,7 @@ const videoIds = ['D8LZC2wvi5I', 'RF28Kf2TErI', 'i3p7r5nu-y8', 'qhW_5tUfGjg'];
   .testi__item { scroll-snap-align: start; }
 
   @media (min-width: 1000px) {
-    .testi__track { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); overflow: visible; }
+    .testi__track { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); overflow: visible; }
   }
 
   .testi__card {

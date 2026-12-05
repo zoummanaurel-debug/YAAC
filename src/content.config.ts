@@ -24,6 +24,10 @@ const news = defineCollection({
       /** Identifiant YouTube de la vidéo associée à l'article sur le site
        *  d'origine, quand il y en a une. */
       video: z.string().optional(),
+      /** Vidéo filmée au téléphone (9:16, Short YouTube) : cadre vertical. */
+      videoVertical: z.boolean().default(false),
+      /** Photos affichées en grille sous le texte (« En images »). */
+      gallery: z.array(z.object({ src: image(), alt: z.string() })).optional(),
     }),
 });
 
