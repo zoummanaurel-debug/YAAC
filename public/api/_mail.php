@@ -16,9 +16,10 @@ declare(strict_types=1);
  *
  * @return array{ok: bool, erreur: ?string}
  */
-function yaac_envoyer_carte(array $membre): array
+function yaac_envoyer_carte(array $membre, array $pieces_jointes = []): array
 {
     $config = yaac_config();
+    $membre['carte_jointe'] = $pieces_jointes !== [];
 
     $sujet = sprintf(
         'Bienvenue dans YAAC — votre carte de membre %s',
@@ -30,9 +31,9 @@ function yaac_envoyer_carte(array $membre): array
 
     try {
         if (($config['mail']['transport'] ?? 'mail') === 'smtp') {
-            yaac_smtp_envoyer($membre['email'], $sujet, $html, $texte, $config);
+            yaac_smtp_envoyer($membre['email'], $sujet, $html, $texte, $config, $pieces_jointes);
         } else {
-            yaac_mail_envoyer($membre['email'], $sujet, $html, $texte, $config);
+            yaac_mail_envoyer($membre['email'], $sujet, $html, $texte, $config, $pieces_jointes);
         }
         return ['ok' => true, 'erreur' => null];
     } catch (Throwable $e) {
@@ -87,6 +88,7 @@ function yaac_corps_html(array $membre, array $config): string
 {
     $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
+    $jointe   = !empty($membre['carte_jointe']);
     $badge    = $e(yaac_lien_badge($membre, $config));
     $verify   = $e(yaac_lien_verify($membre, $config));
     $whatsapp = $config['liens']['whatsapp'] ?? '';
@@ -126,8 +128,8 @@ function yaac_corps_html(array $membre, array $config): string
   <tr><td style="padding:26px 28px 8px">
     <p style="margin:0 0 14px;font-size:16px">Bonjour ' . $e($membre['prenom']) . ',</p>
     <p style="margin:0;font-size:15px;line-height:1.6">
-      Votre paiement est confirmé et votre adhésion est enregistrée.
-      Vous êtes désormais membre de l\'alliance.
+      Le bureau de YAAC a approuvé votre demande : vous êtes désormais
+      membre de l\'alliance. Bienvenue parmi nous !
     </p>
   </td></tr>
 
@@ -149,7 +151,12 @@ function yaac_corps_html(array $membre, array $config): string
     </table>
   </td></tr>
 
-  <tr><td style="padding:22px 28px 8px">
+  <tr><td style="padding:22px 28px 8px">' . ($jointe ? '
+    <p style="margin:0;font-size:15px;line-height:1.6">
+      <strong>Votre carte de membre est jointe à ce message</strong>, en deux versions :
+      une image à garder sur votre téléphone et un PDF au format carte, prêt à imprimer.
+      Une copie est conservée par l\'association.
+    </p>' : '
     <a href="' . $badge . '"
        style="display:inline-block;background:#006738;color:#ffffff;padding:12px 26px;
               border-radius:999px;text-decoration:none;font-weight:700;font-size:15px">
@@ -157,7 +164,7 @@ function yaac_corps_html(array $membre, array $config): string
     </a>
     <p style="margin:10px 0 0;font-size:12px;color:#5a6560;word-break:break-all">
       Si le bouton ne fonctionne pas : ' . $badge . '
-    </p>
+    </p>') . '
   </td></tr>
 
   <tr><td style="padding:14px 28px 20px">
@@ -190,16 +197,18 @@ function yaac_corps_texte(array $membre, array $config): string
     $lignes = [
         'Bonjour ' . $membre['prenom'] . ',',
         '',
-        'Votre paiement est confirmé et votre adhésion est enregistrée.',
-        'Vous êtes désormais membre de YAAC.',
+        'Le bureau de YAAC a approuvé votre demande : vous êtes désormais membre',
+        "de l'alliance. Bienvenue parmi nous !",
         '',
         'Votre numéro YAAC : ' . $membre['numero'],
         'Adhésion le ' . yaac_date_fr($membre['date_adhesion'])
             . ', valable jusqu\'au ' . yaac_date_fr($membre['date_expiration']) . '.',
         '',
-        'Générer votre carte de membre :',
-        yaac_lien_badge($membre, $config),
-        '',
+        ...(!empty($membre['carte_jointe'])
+            ? ['Votre carte de membre est jointe à ce message : une image pour votre',
+               'téléphone et un PDF au format carte, prêt à imprimer.',
+               "Une copie est conservée par l'association.", '']
+            : ['Générer votre carte de membre :', yaac_lien_badge($membre, $config), '']),
         'Vérifier votre carte (adresse du QR code) :',
         yaac_lien_verify($membre, $config),
     ];
@@ -219,33 +228,60 @@ function yaac_corps_texte(array $membre, array $config): string
     return implode("\r\n", $lignes);
 }
 
-/** Assemble un corps MIME multipart/alternative. */
-function yaac_corps_mime(string $html, string $texte, string $frontiere): string
+/**
+ * Assemble le corps MIME : multipart/alternative (texte + HTML), enveloppé
+ * dans un multipart/mixed s'il y a des pièces jointes.
+ *
+ * @param list<array{nom: string, type: string, contenu: string}> $pj
+ */
+function yaac_corps_mime(string $html, string $texte, string $frontiere, array $pj = []): string
 {
-    return implode("\r\n", [
-        '--' . $frontiere,
+    $alternative = $pj === [] ? $frontiere : $frontiere . 'alt';
+    $corps = implode("\r\n", [
+        '--' . $alternative,
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: base64',
         '',
         chunk_split(base64_encode($texte)),
-        '--' . $frontiere,
+        '--' . $alternative,
         'Content-Type: text/html; charset=UTF-8',
         'Content-Transfer-Encoding: base64',
         '',
         chunk_split(base64_encode($html)),
-        '--' . $frontiere . '--',
+        '--' . $alternative . '--',
         '',
     ]);
+    if ($pj === []) {
+        return $corps;
+    }
+    $parties = [
+        '--' . $frontiere,
+        'Content-Type: multipart/alternative; boundary="' . $alternative . '"',
+        '',
+        $corps,
+    ];
+    foreach ($pj as $f) {
+        $nom = preg_replace('/[^A-Za-z0-9._-]/', '_', $f['nom']);
+        $parties[] = '--' . $frontiere;
+        $parties[] = 'Content-Type: ' . $f['type'] . '; name="' . $nom . '"';
+        $parties[] = 'Content-Transfer-Encoding: base64';
+        $parties[] = 'Content-Disposition: attachment; filename="' . $nom . '"';
+        $parties[] = '';
+        $parties[] = chunk_split(base64_encode($f['contenu']));
+    }
+    $parties[] = '--' . $frontiere . '--';
+    $parties[] = '';
+    return implode("\r\n", $parties);
 }
 
-function yaac_entetes_communs(array $config, string $frontiere): array
+function yaac_entetes_communs(array $config, string $frontiere, bool $mixte = false): array
 {
     $m = $config['mail'];
     $entetes = [
         'From: ' . yaac_encoder_entete($m['from_nom']) . ' <' . $m['from_email'] . '>',
         'Reply-To: ' . $m['reply_to'],
         'MIME-Version: 1.0',
-        'Content-Type: multipart/alternative; boundary="' . $frontiere . '"',
+        'Content-Type: multipart/' . ($mixte ? 'mixed' : 'alternative') . '; boundary="' . $frontiere . '"',
     ];
     if (!empty($m['bcc'])) {
         $entetes[] = 'Bcc: ' . $m['bcc'];
@@ -262,11 +298,11 @@ function yaac_encoder_entete(string $valeur): string
     return '=?UTF-8?B?' . base64_encode($valeur) . '?=';
 }
 
-function yaac_mail_envoyer(string $a, string $sujet, string $html, string $texte, array $config): void
+function yaac_mail_envoyer(string $a, string $sujet, string $html, string $texte, array $config, array $pj = []): void
 {
     $frontiere = 'yaac' . bin2hex(random_bytes(12));
-    $entetes   = yaac_entetes_communs($config, $frontiere);
-    $corps     = yaac_corps_mime($html, $texte, $frontiere);
+    $entetes   = yaac_entetes_communs($config, $frontiere, $pj !== []);
+    $corps     = yaac_corps_mime($html, $texte, $frontiere, $pj);
 
     $ok = mail($a, yaac_encoder_entete($sujet), $corps, implode("\r\n", $entetes));
     if (!$ok) {
@@ -275,7 +311,7 @@ function yaac_mail_envoyer(string $a, string $sujet, string $html, string $texte
 }
 
 /** Client SMTP minimal : connexion, AUTH LOGIN, MAIL FROM, RCPT TO, DATA. */
-function yaac_smtp_envoyer(string $a, string $sujet, string $html, string $texte, array $config): void
+function yaac_smtp_envoyer(string $a, string $sujet, string $html, string $texte, array $config, array $pj = []): void
 {
     $s   = $config['mail']['smtp'];
     $hote = ($s['chiffrement'] === 'ssl' ? 'ssl://' : '') . $s['host'] . ':' . $s['port'];
@@ -343,7 +379,7 @@ function yaac_smtp_envoyer(string $a, string $sujet, string $html, string $texte
         // Le Bcc est passé par RCPT TO, jamais écrit dans les en-têtes :
         // sinon la copie cachée apparaît chez le destinataire.
         $entetes = array_filter(
-            yaac_entetes_communs($config, $frontiere),
+            yaac_entetes_communs($config, $frontiere, $pj !== []),
             static fn (string $h): bool => stripos($h, 'Bcc:') !== 0
         );
         $entetes[] = 'To: ' . $a;
@@ -352,7 +388,7 @@ function yaac_smtp_envoyer(string $a, string $sujet, string $html, string $texte
         $entetes[] = 'Message-ID: <' . bin2hex(random_bytes(16)) . '@yaac.network>';
 
         $message = implode("\r\n", $entetes) . "\r\n\r\n"
-                 . yaac_corps_mime($html, $texte, $frontiere);
+                 . yaac_corps_mime($html, $texte, $frontiere, $pj);
 
         // Transparence du point : une ligne réduite à « . » terminerait DATA.
         $message = preg_replace('/^\./m', '..', $message);

@@ -74,6 +74,13 @@ jobs:
             api/adhesion.php \
             api/adhesion-init.php \
             api/verify.php \
+            api/bureau.php \
+            api/nouvelle-photo.php \
+            js/photo-visage.js \
+            api/_carte.php \
+            api/_qr.php \
+            api/_ressources/Roboto-Regular.ttf \
+            api/_ressources/logo.png \
             api/.htaccess \
             .htaccess
           do

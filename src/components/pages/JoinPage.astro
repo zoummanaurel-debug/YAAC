@@ -22,6 +22,7 @@ const j = t.join;
 
 const apiUrl = assetPath('api/adhesion-init.php');
 const apiDeclare = assetPath('api/paiement-declare.php');
+const moduleVisage = assetPath('js/photo-visage.js');
 
 // Lien vide dans src/data/paiement.ts : l'option Wave n'est pas proposée.
 const waveUrl = lienWave();
@@ -216,6 +217,13 @@ const sources = lang === 'fr'
             <span class="jmsg" data-for="piece_type"></span>
           </p>
 
+          <p class="jfield">
+            <label for="piece_expire_le">{j.idExpiry}</label>
+            <input id="piece_expire_le" name="piece_expire_le" type="date" required aria-describedby="expireAide" />
+            <span class="jaide" id="expireAide">{j.idExpiryHint}</span>
+            <span class="jmsg" data-for="piece_expire_le"></span>
+          </p>
+
           <div class="jgrid">
             <div class="jfield jfile">
               <label for="piece_identite">{j.idDoc}</label>
@@ -230,7 +238,17 @@ const sources = lang === 'fr'
               <input id="photo" name="photo" type="file" required accept="image/jpeg,image/png,image/webp"
                      aria-describedby="photoAide" />
               <span class="jaide" id="photoAide">{j.idPhotoHint}</span>
-              <img class="japercu japercu--photo" id="apercu_photo" alt="" hidden />
+              {/* Pictogrammes : ce que le contrôle automatique accepte ou non. */}
+              <ul class="jguide" aria-label={j.photoGuideLabel}>
+                <li class="ok"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="15" r="8"/><path d="M6 38c1-9 7-13 14-13s13 4 14 13"/><circle cx="17" cy="14" r="1"/><circle cx="23" cy="14" r="1"/></svg>{j.photoGuideOk}</li>
+                <li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M14 8c6-2 12 1 12 8 0 2-1 3 1 5l-2 1c0 3-1 4-4 4"/><path d="M8 38c1-8 6-12 12-12"/></svg>{j.photoGuideProfil}</li>
+                <li><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="12" cy="16" r="5"/><circle cx="28" cy="16" r="5"/><path d="M3 36c1-7 5-10 9-10s8 3 9 10M19 36c1-7 5-10 9-10s8 3 9 10"/></svg>{j.photoGuideGroupe}</li>
+                <li><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="9" r="3"/><path d="M20 12v14M14 18h12M20 26l-5 10M20 26l5 10"/></svg>{j.photoGuideLoin}</li>
+              </ul>
+              <div class="jportrait" id="portraitBloc" hidden>
+                <img class="jportrait__img" id="apercu_photo" alt={j.photoPreviewAlt} />
+                <span class="jportrait__txt" id="portraitTxt" role="status" aria-live="polite"></span>
+              </div>
               <span class="jmsg" data-for="photo"></span>
             </div>
           </div>
@@ -343,6 +361,7 @@ const sources = lang === 'fr'
   define:vars={{
     apiUrl,
     apiDeclare,
+    moduleVisage,
     msg: {
       method: j.errMethod,
       refSubmit: j.refSubmit,
@@ -368,6 +387,20 @@ const sources = lang === 'fr'
       fileImage: j.errFileImage,
       saveFail: j.errSave,
       pending: j.errPending,
+      idExpired: j.errIdExpired,
+      photoChecking: j.photoChecking,
+      photoOk: j.photoOk,
+      photoUnchecked: j.photoUnchecked,
+      photoCodes: {
+        aucun_visage: j.photoNoFace,
+        plusieurs_visages: j.photoSeveral,
+        visage_petit: j.photoSmall,
+        pas_de_face: j.photoNotFront,
+        tete_penchee: j.photoTilted,
+        trop_sombre: j.photoDark,
+        trop_clair: j.photoBright,
+        illisible: j.photoUnreadable,
+      },
     },
   }}
 >
@@ -433,7 +466,7 @@ const sources = lang === 'fr'
     }
 
     // Aperçu immédiat : le candidat voit qu'il a choisi le bon fichier.
-    [['piece_identite', 'apercu_piece'], ['photo', 'apercu_photo']].forEach(function (p) {
+    [['piece_identite', 'apercu_piece']].forEach(function (p) {
       var champ = document.getElementById(p[0]);
       var apercu = document.getElementById(p[1]);
       champ.addEventListener('change', function () {
@@ -443,6 +476,57 @@ const sources = lang === 'fr'
         if (f && /^image\//.test(f.type)) { apercu.src = URL.createObjectURL(f); apercu.hidden = false; }
         else { apercu.removeAttribute('src'); apercu.hidden = true; }
       });
+    });
+
+    // Contrôle de la photo : un visage, de face, assez grand (photo-visage.js).
+    // `portrait` : null (rien choisi), { statut: 'attente' | 'ok' | 'refus' | 'indispo', … }
+    var portrait = null;
+    var champPhoto = document.getElementById('photo');
+    var blocPortrait = document.getElementById('portraitBloc');
+    var imgPortrait = document.getElementById('apercu_photo');
+    var txtPortrait = document.getElementById('portraitTxt');
+    var visage = null;
+    function moduleVisageCharge() {
+      if (!visage) visage = import(moduleVisage).catch(function () { visage = null; return null; });
+      return visage;
+    }
+    champPhoto.addEventListener('focus', function () {
+      moduleVisageCharge().then(function (m) { if (m) m.prechargerDetecteur(); });
+    }, { once: true });
+    champPhoto.addEventListener('change', function () {
+      messageDe('photo', '');
+      var f = champPhoto.files && champPhoto.files[0];
+      if (imgPortrait.src) URL.revokeObjectURL(imgPortrait.src);
+      imgPortrait.removeAttribute('src');
+      if (!f) { portrait = null; blocPortrait.hidden = true; return; }
+      if (!/^image\//.test(f.type)) { portrait = null; blocPortrait.hidden = true; messageDe('photo', msg.fileFormat); return; }
+      var essai = { statut: 'attente', source: f };
+      portrait = essai;
+      blocPortrait.hidden = false;
+      blocPortrait.className = 'jportrait';
+      txtPortrait.textContent = msg.photoChecking;
+      essai.fin = moduleVisageCharge()
+        .then(function (m) { return m ? m.verifierPortrait(f) : { statut: 'indispo' }; })
+        .catch(function () { return { statut: 'indispo' }; })
+        .then(function (r) {
+          if (portrait !== essai) return; // un autre fichier a été choisi entre-temps
+          essai.statut = r.statut;
+          if (r.statut === 'ok') {
+            essai.fichier = r.fichier;
+            imgPortrait.src = r.apercu;
+            blocPortrait.className = 'jportrait is-ok';
+            txtPortrait.textContent = msg.photoOk;
+          } else if (r.statut === 'refus') {
+            blocPortrait.hidden = true;
+            essai.message = msg.photoCodes[r.code] || msg.photoCodes.aucun_visage;
+            messageDe('photo', essai.message);
+          } else {
+            // Détecteur indisponible : on accepte, le bureau vérifiera.
+            imgPortrait.src = URL.createObjectURL(f);
+            blocPortrait.className = 'jportrait is-warn';
+            txtPortrait.textContent = msg.photoUnchecked;
+          }
+        });
     });
 
     form.addEventListener('submit', function (e) {
@@ -470,10 +554,13 @@ const sources = lang === 'fr'
       if (!motiv) { messageDe('motivation', msg.required); ok = false; }
       else if (motiv.length < 30) { messageDe('motivation', msg.motivShort); ok = false; }
       if (!d.piece_type) { messageDe('piece_type', msg.required); ok = false; }
+      if (!d.piece_expire_le) { messageDe('piece_expire_le', msg.required); ok = false; }
+      else if (new Date(d.piece_expire_le + 'T23:59:59') < new Date()) { messageDe('piece_expire_le', msg.idExpired); ok = false; }
       ['piece_identite', 'photo'].forEach(function (k) {
         var f = form[k].files && form[k].files[0];
         if (!f) { messageDe(k, msg.required); ok = false; }
         else if (k === 'photo' && !/^image\//.test(f.type)) { messageDe(k, msg.fileFormat); ok = false; }
+        else if (k === 'photo' && portrait && portrait.statut === 'refus') { messageDe('photo', portrait.message); ok = false; }
       });
       if (!form.consentement_identite.checked) { messageDe('consentement_identite', msg.required); ok = false; }
       if (!form.statuts.checked) { messageDe('statuts', msg.required); ok = false; }
@@ -490,7 +577,13 @@ const sources = lang === 'fr'
       bouton.textContent = msg.sending;
 
       // Envoi en multipart : champs texte + pièce et photo compressées.
-      Promise.all([compresser(form.piece_identite.files[0]), compresser(form.photo.files[0])])
+      var controle = portrait && portrait.fin ? portrait.fin : Promise.resolve();
+      controle
+        .then(function () {
+          if (portrait && portrait.statut === 'refus') { messageDe('photo', portrait.message); throw { refus: true }; }
+          var photo = portrait && portrait.statut === 'ok' ? Promise.resolve(portrait.fichier) : compresser(form.photo.files[0]);
+          return Promise.all([compresser(form.piece_identite.files[0]), photo]);
+        })
         .then(function (f) {
           var envoi = new FormData();
           Object.keys(d).forEach(function (k) {
@@ -501,6 +594,7 @@ const sources = lang === 'fr'
           envoi.set('lang', document.documentElement.lang || 'fr');
           envoi.append('piece_identite', f[0], f[0].name || 'piece');
           envoi.append('photo', f[1], f[1].name || 'photo.jpg');
+          envoi.set('photo_controle', portrait && portrait.statut === 'ok' ? 'ok' : 'indispo');
           return fetch(apiUrl, { method: 'POST', headers: { Accept: 'application/json' }, body: envoi });
         })
         .then(function (r) {
@@ -533,7 +627,7 @@ const sources = lang === 'fr'
 
           if (res.code === 422 && res.corps.champs) {
             var codes = { trop_jeune: msg.young, trop_court: msg.motivShort, taille: msg.fileSize,
-                          format: msg.fileFormat, image: msg.fileImage };
+                          format: msg.fileFormat, image: msg.fileImage, expiree: msg.idExpired };
             Object.keys(res.corps.champs).forEach(function (k) {
               messageDe(k, codes[res.corps.champs[k]] || msg.required);
             });
@@ -552,9 +646,14 @@ const sources = lang === 'fr'
             msg.generic
           );
         })
-        .catch(function () {
+        .catch(function (err) {
           bouton.disabled = false;
           bouton.textContent = msg.submit;
+          if (err && err.refus) {
+            // Photo refusée par le contrôle : le message est déjà sous le champ.
+            champPhoto.focus();
+            return;
+          }
           erreurGlobale(msg.payment);
         });
     });
@@ -912,7 +1011,24 @@ const sources = lang === 'fr'
   .japercu { display: block; margin-top: var(--space-3); max-width: 100%; max-height: 180px;
              border-radius: var(--radius-md); border: 1px solid var(--border); object-fit: contain; background: var(--bg-subtle); }
   .japercu[hidden] { display: none; }
-  .japercu--photo { width: 140px; height: 175px; object-fit: cover; }
+  /* Guide photo : pictogrammes accepté / refusé. */
+  .jguide { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .jguide li { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 76px;
+    font-size: 0.78rem; line-height: 1.25; text-align: center; color: var(--gris, #5d6b63); }
+  .jguide svg { width: 40px; height: 40px; padding: 4px; border-radius: 10px; fill: none; stroke: currentColor;
+    stroke-width: 2; stroke-linecap: round; background: #f8e1de; color: #8f2b23; }
+  .jguide li.ok svg { background: #e3f1d3; color: #006738; }
+  /* Aperçu du portrait tel qu'il figurera dans le rond de la carte. */
+  .jportrait { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+  .jportrait[hidden] { display: none; }
+  .jportrait__img { width: 96px; height: 96px; flex-shrink: 0; border-radius: 50%; object-fit: cover;
+    border: 3px solid #9ba5a0; background: #f1f6ec; }
+  .jportrait__img:not([src]) { visibility: hidden; }
+  .jportrait.is-ok .jportrait__img { border-color: #006738; }
+  .jportrait.is-warn .jportrait__img { border-color: #b45f00; }
+  .jportrait__txt { font-size: 0.9rem; }
+  .jportrait.is-ok .jportrait__txt { color: #0b4527; font-weight: 500; }
+  .jportrait.is-warn .jportrait__txt { color: #8a5200; }
   .jlink {
     padding: 0;
     border: 0;

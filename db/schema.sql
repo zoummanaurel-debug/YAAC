@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS membre (
   carte_envoyee_le  DATETIME         NULL,
   carte_erreur      TEXT             NULL,
 
+  -- Carte fabriquée par le site (depuis le 05/12/2026, voir _carte.php).
+  photo_fichier     VARCHAR(100)     NULL,
+  carte_generee_le  DATETIME         NULL,
+
   cree_le           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   maj_le            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
                                  ON UPDATE CURRENT_TIMESTAMP,
@@ -133,8 +137,10 @@ CREATE TABLE IF NOT EXISTS candidature (
 
   -- Identité (depuis le 02/12/2026, voir migration-2026-12-identite.sql).
   -- Noms des fichiers rangés hors de public_html, jamais les fichiers eux-mêmes.
-  -- Remis à NULL par _purger_pieces.php à l'issue de la durée de conservation.
+  -- Remis à NULL par _purger_pieces.php : pièce expirée, adhésion terminée,
+  -- ou demande jamais approuvée.
   piece_type            VARCHAR(20)  NULL,
+  piece_expire_le       DATE         NULL,  -- conservée tant qu'elle est valide
   piece_fichier         VARCHAR(100) NULL,
   photo_fichier         VARCHAR(100) NULL,
   consentement_identite TINYINT(1)   NOT NULL DEFAULT 0,
@@ -147,6 +153,18 @@ CREATE TABLE IF NOT EXISTS candidature (
   paiement_licence      VARCHAR(64)  NULL,
   paiement_montant      INT UNSIGNED NULL,
   paiement_devise       CHAR(3)      NULL,
+
+  -- « J'ai payé » (Wave, Orange Money) et refus, vus du tableau de bord.
+  declare_le            DATETIME     NULL,
+  declare_mode          VARCHAR(10)  NULL,
+  declare_payeur        VARCHAR(20)  NULL,
+  refuse_le             DATETIME     NULL,
+  refuse_par            VARCHAR(190) NULL,
+  refus_motif           VARCHAR(255) NULL,
+  -- Photo : contrôle de visage dans le navigateur, nouvelle photo demandée / reçue.
+  photo_controle        VARCHAR(10)  NULL,
+  photo_demandee_le     DATETIME     NULL,
+  photo_recue_le        DATETIME     NULL,
 
   statuts_acceptes  TINYINT(1)   NOT NULL DEFAULT 0,
 
@@ -163,6 +181,31 @@ CREATE TABLE IF NOT EXISTS candidature (
   KEY idx_candidature_paye (paye_le),
   CONSTRAINT fk_candidature_membre
     FOREIGN KEY (membre_id) REFERENCES membre (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -------------------------------------------------------------------------
+-- Tableau de bord du bureau (/api/bureau.php, depuis le 05/12/2026)
+-- -------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS bureau_code (
+  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  email      VARCHAR(190) NOT NULL,
+  code_hash  CHAR(64)     NOT NULL,
+  essais     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ip         VARBINARY(16)    NULL,
+  expire_le  DATETIME     NOT NULL,
+  cree_le    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_bureau_code_email (email, cree_le),
+  KEY idx_bureau_code_ip (ip, cree_le)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS bureau_journal (
+  id      INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  email   VARCHAR(190) NOT NULL,
+  action  VARCHAR(40)  NOT NULL,
+  cible   VARCHAR(60)      NULL,
+  detail  VARCHAR(255)     NULL,
+  le      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_bureau_journal_le (le)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -------------------------------------------------------------------------

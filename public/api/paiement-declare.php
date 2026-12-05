@@ -70,6 +70,11 @@ $lien    = yaac_lien_validation($jeton, $mode, $config);
 $nom     = trim($c['prenom'] . ' ' . $c['nom']);
 $tel     = trim(($c['tel_pays'] ?? '') . ' ' . ($c['telephone'] ?? ''));
 
+// La déclaration est écrite en base : elle apparaît dans l'onglet « Paiements
+// à vérifier » du tableau de bord du bureau (bureau.php).
+$pdo->prepare('UPDATE candidature SET declare_le = NOW(), declare_mode = ?, declare_payeur = ? WHERE id = ?')
+    ->execute([$mode, $payeur, (int) $c['id']]);
+
 // Tout est journalisé AVANT l'envoi : si le SMTP tombe, la déclaration n'est
 // pas perdue et le lien peut être retrouvé dans le journal.
 yaac_log('paiement_declare', [
@@ -93,6 +98,8 @@ $html = '<div style="font-family:Arial,sans-serif;font-size:15px;color:#123524;m
     . ' qu\'un paiement de ' . $h($montant) . ' est bien arrivé depuis ce numéro.</p>'
     . '<p style="margin:24px 0"><a href="' . $h($lien) . '" style="background:#006738;color:#fff;'
     . 'padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Ouvrir la validation</a></p>'
+    . '<p style="font-size:14px">Ou depuis le tableau de bord : <a href="' . $h($config['liens']['site'] . '/api/bureau.php?vue=paiements')
+    . '">Paiements à vérifier</a>.</p>'
     . '<p style="color:#555;font-size:13px">Le lien ouvre une page de confirmation : rien n\'est créé tant que '
     . 'vous n\'avez pas cliqué sur « Valider » sur cette page. Si le paiement n\'est pas arrivé, ne faites rien.</p>'
     . '</div>';

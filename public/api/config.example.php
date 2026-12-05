@@ -102,10 +102,29 @@ return [
     'pieces' => [
         'dossier'                    => __DIR__ . '/../../yaac-pieces',
         'taille_max_mo'              => 6,
-        // Demande jamais payée : pièce et photo supprimées après N mois.
+        // Demande jamais approuvée : pièce et photo supprimées après N mois.
         'conservation_abandon_mois'  => 3,
-        // Membre validé : pièce d'identité supprimée après N mois (photo gardée).
-        'conservation_identite_mois' => 12,
+        // Membre : pièce et photo gardées tant qu'il est membre ET que la pièce
+        // est valide. Délai de grâce après la fin de l'adhésion (renouvellement),
+        // en mois ; 0 = suppression dès la fin de l'adhésion.
+        'grace_fin_adhesion_mois'    => 0,
+    ],
+
+    // ---------------------------------------------------------------------
+    // Tableau de bord du bureau : https://yaac.network/api/bureau.php
+    //
+    // Seules ces adresses peuvent s'y connecter (code à 6 chiffres envoyé par
+    // e-mail, valable 10 minutes). Retirer une adresse coupe son accès
+    // immédiatement. Une adresse par personne : le journal dit qui a fait quoi.
+    // ---------------------------------------------------------------------
+    'bureau' => [
+        'emails' => [
+            // 'president@yaac.network',
+            // 'tresorier@yaac.network',
+        ],
+        // Durée maximale d'une connexion, en heures (2 h sans activité suffisent
+        // à la fermer).
+        'session_heures' => 12,
     ],
 
     // ---------------------------------------------------------------------
@@ -115,7 +134,8 @@ return [
         // Racine publique du site, SANS barre oblique finale.
         'site'     => 'https://yaac.network',
 
-        // Générateur de carte. Le membre y arrive pré-rempli.
+        // Générateur de carte. Depuis le 05/12/2026 la carte est jointe à
+        // l'e-mail ; ce lien ne sert plus que si sa fabrication échoue.
         'badge'    => 'https://yaac.network/badge/',
 
         // Page de vérification. ATTENTION : cette valeur est gravée dans les

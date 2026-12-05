@@ -1,8 +1,9 @@
 # YAAC — Protection des fichiers internes de l'API.
 #
 # Points d'entrée : adhesion.php, adhesion-init.php, paiement-declare.php,
-# valider.php, piece.php (liens signés du bureau), wave-webhook.php et
-# verify.php. Les autres
+# valider.php, piece.php (liens signés du bureau), bureau.php (tableau de
+# bord du bureau), nouvelle-photo.php (lien signé envoyé au candidat),
+# wave-webhook.php et verify.php. Les autres
 # fichiers de ce dossier sont inclus par eux et ne doivent jamais être
 # demandés directement — en particulier config.php, qui contient le secret
 # de signature Chariow et le mot de passe SMTP.

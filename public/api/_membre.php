@@ -73,7 +73,9 @@ function yaac_enregistrer_paiement(PDO $pdo, array $c, string $mode, ?string $re
         . '</strong> (' . $h((string) $c['email']) . ').</p><p>Le paiement est acquis. La carte de membre ne partira '
         . 'qu\'après votre approbation.</p><p>' . $h($alerte) . '</p>'
         . '<p><a href="' . $h($lien) . '" style="background:#006738;color:#fff;padding:12px 18px;border-radius:6px;'
-        . 'text-decoration:none;font-weight:700">Vérifier l\'identité et approuver</a></p>';
+        . 'text-decoration:none;font-weight:700">Vérifier l\'identité et approuver</a></p>'
+        . '<p>Ou depuis le tableau de bord : <a href="' . $h($config['liens']['site'] . '/api/bureau.php?vue=approuver')
+        . '">Adhésions à approuver</a>.</p>';
     $texte = 'Paiement ' . yaac_libelle_paiement($mode) . " reçu de $nom ({$c['email']}).\n"
         . "Le paiement est acquis. La carte ne partira qu'après votre approbation.\n$alerte\n\n"
         . "Vérifier l'identité et approuver : $lien\n";
@@ -178,8 +180,8 @@ function yaac_creer_membre_manuel(PDO $pdo, array $c, string $mode, array $confi
                (numero, prenom, nom, email, telephone, date_naissance,
                 pays_origine, pays_residence, motivation, benevolat, source,
                 statuts_acceptes, role, date_adhesion, date_expiration, statut,
-                chariow_sale_id, chariow_license, montant_centimes, devise)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                chariow_sale_id, chariow_license, montant_centimes, devise, photo_fichier)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $membre['numero'], $membre['prenom'], $membre['nom'], $membre['email'],
             $c['telephone'] ?? null, $c['date_naissance'] ?? null,
@@ -195,6 +197,7 @@ function yaac_creer_membre_manuel(PDO $pdo, array $c, string $mode, array $confi
             $c['paiement_licence'] ?? null,
             isset($c['paiement_montant']) ? (int) $c['paiement_montant'] : yaac_montant_adhesion($config) * 100,
             $c['paiement_devise'] ?? 'XOF',
+            $c['photo_fichier'] ?? null,
         ]);
 
         // Paiement manuel (OM, Wave sans API) : la validation du trésorier vaut
@@ -209,15 +212,21 @@ function yaac_creer_membre_manuel(PDO $pdo, array $c, string $mode, array $confi
         throw $e;
     }
 
-    $envoi = yaac_envoyer_carte($membre);
-
-    $pdo->prepare(
-        'UPDATE membre SET carte_envoyee_le = ?, carte_erreur = ? WHERE numero = ?'
-    )->execute([
-        $envoi['ok'] ? gmdate('Y-m-d H:i:s') : null,
-        $envoi['ok'] ? null : $envoi['erreur'],
-        $membre['numero'],
-    ]);
+    // Depuis le 05/12/2026 : la carte est fabriquée par le serveur (photo de la
+    // demande), archivée et jointe à l'e-mail. Voir _carte.php.
+    if (function_exists('yaac_delivrer_carte')) {
+        $membre['photo_fichier'] = $c['photo_fichier'] ?? null;
+        $envoi = yaac_delivrer_carte($pdo, $membre, $config);
+    } else {
+        $envoi = yaac_envoyer_carte($membre);
+        $pdo->prepare(
+            'UPDATE membre SET carte_envoyee_le = ?, carte_erreur = ? WHERE numero = ?'
+        )->execute([
+            $envoi['ok'] ? gmdate('Y-m-d H:i:s') : null,
+            $envoi['ok'] ? null : $envoi['erreur'],
+            $membre['numero'],
+        ]);
+    }
 
     yaac_log('adhesion_manuelle_creee', [
         'numero'        => $membre['numero'],

@@ -108,6 +108,19 @@ $piece_type = $texte('piece_type', 20);
 if (!isset(YAAC_PIECES_TYPES[$piece_type])) {
     $erreurs['piece_type'] = 'requis';
 }
+// Date d'expiration de la pièce : obligatoire, la pièce doit être en cours de
+// validité. Elle fixe la durée de conservation (voir _purger_pieces.php).
+$piece_expire = $texte('piece_expire_le', 10);
+if ($piece_expire === '') {
+    $erreurs['piece_expire_le'] = 'requis';
+} else {
+    $d = DateTimeImmutable::createFromFormat('!Y-m-d', $piece_expire);
+    if ($d === false || $d->format('Y-m-d') !== $piece_expire || $d > new DateTimeImmutable('+30 years')) {
+        $erreurs['piece_expire_le'] = 'invalide';
+    } elseif ($d < new DateTimeImmutable('today')) {
+        $erreurs['piece_expire_le'] = 'expiree';
+    }
+}
 if (empty($entree['consentement_identite'])) {
     $erreurs['consentement_identite'] = 'requis';
 }
@@ -169,9 +182,9 @@ try {
         'INSERT INTO candidature
            (jeton, prenom, nom, email, telephone, tel_pays, date_naissance,
             pays_origine, pays_residence, motivation, benevolat, source,
-            piece_type, piece_fichier, photo_fichier, consentement_identite,
+            piece_type, piece_expire_le, piece_fichier, photo_fichier, photo_controle, consentement_identite,
             statuts_acceptes, ip)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)'
     )->execute([
         $jeton, $prenom, $nom, $email, $telephone, $tel_pays,
         $naissance !== '' ? $naissance : null,
@@ -180,7 +193,10 @@ try {
         $motivation,
         $texte('benevolat', 255)     ?: null,
         $texte('source', 120)        ?: null,
-        $piece_type, $fichiers['identite'], $fichiers['photo'],
+        $piece_type, $piece_expire, $fichiers['identite'], $fichiers['photo'],
+        // Résultat du contrôle de visage fait dans le navigateur : indicatif
+        // (contournable), affiché au bureau qui vérifie de toute façon.
+        ($entree['photo_controle'] ?? '') === 'ok' ? 'ok' : 'indispo',
         $ip_binaire,
     ]);
 } catch (Throwable $e) {
@@ -203,7 +219,8 @@ try {
         'Téléphone'          => "$tel_pays $telephone",
         "Pays d'origine"     => $texte('pays_origine', 80) ?: '—',
         'Pays de résidence'  => $texte('pays_residence', 80) ?: '—',
-        'Pièce fournie'      => YAAC_PIECES_TYPES[$piece_type],
+        'Pièce fournie'      => YAAC_PIECES_TYPES[$piece_type] . ', valable jusqu\'au '
+                                . DateTimeImmutable::createFromFormat('!Y-m-d', $piece_expire)->format('d/m/Y'),
         'Paiement choisi'    => $paiement_lib . ' (en attente)',
     ];
     $html = '<p>Nouvelle demande d\'adhésion sur yaac.network.</p><table cellpadding="4">';

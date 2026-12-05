@@ -328,7 +328,8 @@ E-mail à `paiement.notifier` : nom, numéro qui a payé, lien signé
 Depuis que YAAC accueille des personnes hors du réseau des fondateurs, le
 formulaire exige une **motivation** (30 caractères minimum), une **pièce
 d'identité** (CNI, passeport, carte consulaire, titre de séjour ou permis ;
-JPG, PNG, WebP ou PDF, 6 Mo maximum), une **photo** du candidat et son
+JPG, PNG, WebP ou PDF, 6 Mo maximum) **en cours de validité**, avec sa
+**date d'expiration**, une **photo** du candidat et son
 **consentement** explicite à leur conservation.
 
 ```
@@ -353,8 +354,13 @@ JPG, PNG, WebP ou PDF, 6 Mo maximum), une **photo** du candidat et son
 2. **config.php** sur le serveur : ajouter le bloc `pieces` de
    `config.example.php` (dossier hors de public_html).
 3. **Cron Hostinger** (quotidien) : `php ~/public_html/api/_purger_pieces.php`.
-   Demande non payée : pièce et photo supprimées après 3 mois. Membre :
-   pièce supprimée après 12 mois, photo conservée.
+   Règles de conservation (depuis le 05/12/2026) : pièce et photo sont gardées
+   **tant que la personne est membre et que sa pièce est valide**, pour la
+   sécurité de la gestion des biens de l'association.
+   - demande jamais approuvée : pièce et photo supprimées après 3 mois ;
+   - pièce expirée (date saisie dans le formulaire) : pièce supprimée, photo gardée ;
+   - adhésion terminée (statut non actif ou `date_expiration` dépassée, plus
+     `grace_fin_adhesion_mois`, 0 par défaut) : pièce et photo supprimées.
 
 ### Protection des données
 
@@ -383,3 +389,82 @@ Un candidat payé en attente qui resoumet le formulaire est arrêté
 
 Demandes payées en attente : `SELECT prenom, nom, email, paiement_mode, paye_le
 FROM candidature WHERE paye_le IS NOT NULL AND membre_id IS NULL;`
+
+## Carte fabriquée par le site et tableau de bord du bureau (depuis le 05/12/2026)
+
+Le bureau n'a pas de stock de cartes. À l'approbation, le site **fabrique la
+carte** avec les informations du registre et la photo envoyée avec la demande,
+l'**archive** hors de `public_html`, et la **joint à l'e-mail de bienvenue**
+(reformulé, même lien WhatsApp qu'avant). Le membre ne passe plus par `/badge/`.
+
+```
+Approbation (bureau.php ou valider.php)
+   │  yaac_creer_membre_manuel()  → numéro YAAC, membre.photo_fichier
+   │  yaac_delivrer_carte()       (_carte.php)
+   │     → dessin GD : recto (photo, nom, rôle, numéro, dates, QR de vérification)
+   │                   + verso (devise, cachet, références légales)
+   │     → <pieces.dossier>/cartes/YAAC-AAAA-NNN.png  (recto + verso, téléphone)
+   │       <pieces.dossier>/cartes/YAAC-AAAA-NNN.pdf  (2 pages 53,98 × 85,6 mm, impression)
+   │     → e-mail de bienvenue, PNG + PDF en pièces jointes
+   ▼
+membre.carte_generee_le, carte_envoyee_le, carte_erreur
+```
+
+Si la carte ne peut pas être dessinée (GD absent sur le serveur, photo
+illisible…), l'e-mail part quand même avec l'ancien lien `/badge/`, et l'erreur
+s'affiche dans le tableau de bord.
+
+QR code : encodeur maison `_qr.php` (pas de composer). Polices Palanquin, Roboto
+et Montserrat Alternates (licences libres), logo et cachet : `_ressources/`,
+fermé au web.
+
+### Tableau de bord : `https://yaac.network/api/bureau.php`
+
+| Onglet | Contenu | Action |
+|---|---|---|
+| Paiements à vérifier | « J'ai payé » Wave / OM : numéro payeur, date | Paiement reçu / Rien reçu |
+| À approuver | payé : photo, pièce (et sa validité), motivation | Approuver et envoyer la carte / Refuser (motif) |
+| Membres | statut, validité, carte envoyée, archive PDF / image | Envoyer ou renvoyer la carte, ajouter ou changer la photo |
+| Inscriptions en cours | formulaires des 30 derniers jours sans paiement | Relancer par e-mail |
+| Journal | qui a fait quoi, quand | — |
+
+- **Connexion** : adresse e-mail listée dans `bureau.emails` (config.php), puis
+  code à 6 chiffres envoyé par e-mail, valable 10 minutes (5 essais). Session
+  fermée après 2 h sans activité, 12 h au plus. Pas de mot de passe.
+- **Mêmes droits pour tous** les membres du bureau ; chaque action est notée
+  dans `bureau_journal` avec l'adresse connectée.
+- **Membres inscrits avant le site** : ajouter leur photo depuis l'onglet
+  Membres, puis « Envoyer la carte ».
+- Les liens signés reçus par e-mail (`valider.php`) restent valables : c'est la
+  solution de secours.
+- Un refus n'envoie rien au candidat (le paiement n'est pas remboursable) :
+  le bureau le contacte lui-même.
+
+### Mise en service (en plus des étapes de l'identité ci-dessus)
+
+1. `db/migration-2026-12-identite.sql` contient aussi les ajouts du 05/12/2026 :
+   une seule exécution dans phpMyAdmin suffit.
+2. `config.php` sur le serveur : ajouter le bloc `bureau` (adresses du bureau).
+3. Vérifier que PHP a l'extension **GD avec FreeType** (hPanel → Avancé →
+   Configuration PHP → Extensions : `gd`). Sans elle, les e-mails partent avec
+   le lien `/badge/` au lieu de la carte.
+4. Le cron de purge supprime aussi la photo du membre et ses cartes archivées
+   à la fin de l'adhésion.
+
+## Photo de face : double contrôle (depuis le 05/12/2026)
+
+1. **Dans le navigateur du candidat** (`public/js/photo-visage.js`) : MediaPipe
+   Face Detector (Google, Apache 2.0, chargé depuis jsDelivr ; la photo ne quitte
+   pas l'appareil). Refuse : aucun visage, plusieurs personnes, visage trop petit
+   (photo de loin), visage pas de face, tête penchée, photo trop sombre ou trop
+   claire. La photo acceptée est **recadrée en carré autour du visage** : c'est
+   ce carré qui est envoyé et qui va sur la carte. Seuils réglés sur de vraies
+   photos ; règles figées par `tests/visage.test.mjs`. Si le détecteur ne se
+   charge pas (réseau), la photo passe et `candidature.photo_controle = 'indispo'`.
+   Ce contrôle se contourne : il évite les erreurs de bonne foi.
+2. **Par le bureau** (la garantie) : case obligatoire « Photo de face, visage
+   net, même personne que sur la pièce » pour approuver (tableau de bord et
+   lien `valider.php`). Bouton « Demander une autre photo » : e-mail au candidat
+   avec un lien signé valable 14 jours vers `/api/nouvelle-photo.php` (même
+   contrôle automatique) ; la demande reste dans « À approuver », approbation
+   bloquée jusqu'à réception, sans nouveau paiement.

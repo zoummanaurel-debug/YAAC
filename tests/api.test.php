@@ -185,5 +185,63 @@ parse_str((string) parse_url($lv, PHP_URL_QUERY), $q);
 t('lien d\'approbation carte signe',      yaac_signature_validation_ok($jp, 'chariow', (string) $q['s']));
 t('signature carte refusee pour OM',      !yaac_signature_validation_ok($jp, 'om', (string) $q['s']));
 
+echo "\n== Carte fabriquee par le site (05/12/2026) ==\n";
+require_once __DIR__ . '/_carte.php';
+$q1 = yaac_qr('A');
+t('QR : version 1 = 21 modules',          count($q1) === 21 && count($q1[0]) === 21);
+t('QR : motif de reperage en haut a gauche', $q1[0][0] && $q1[0][6] && !$q1[1][1] && $q1[3][3]);
+$qv = yaac_qr('https://yaac.network/verify/?id=YAAC-2026-019&c=0123456789');
+t('QR : URL de verification en version 4', count($qv) === 33);
+t('QR : identique a chaque appel',        $qv === yaac_qr('https://yaac.network/verify/?id=YAAC-2026-019&c=0123456789'));
+$trop = false;
+try { yaac_qr(str_repeat('x', 500)); } catch (InvalidArgumentException $e) { $trop = true; }
+t('QR : texte trop long refuse',          $trop);
+
+$pdf = yaac_pdf_images(["\xFF\xD8\xFFfaux1", "\xFF\xD8\xFFfaux2"], 952, 1512, 53.98, 85.6);
+t('PDF : en-tete et fin',                 str_starts_with($pdf, '%PDF-1.4') && str_ends_with($pdf, "%%EOF\n"));
+t('PDF : deux pages au format carte',     str_contains($pdf, '/Count 2') && str_contains($pdf, '/MediaBox [0 0 153.01 242.65]'));
+preg_match('/startxref\n(\d+)/', $pdf, $sx);
+$xref_ok = substr($pdf, (int) $sx[1], 4) === 'xref';
+preg_match_all('/^(\d{10}) 00000 n $/m', $pdf, $offs);
+foreach ($offs[1] as $i => $o) {
+    $xref_ok = $xref_ok && substr($pdf, (int) $o, strlen(($i + 1) . ' 0 obj')) === ($i + 1) . ' 0 obj';
+}
+t('PDF : table xref exacte',              $xref_ok && count($offs[1]) === 8);
+
+$cartes_ok = true;
+foreach (['../x', 'YAAC-2026-019/../a', ''] as $mauvais) {
+    try { yaac_carte_chemins($mauvais, yaac_config()); $cartes_ok = false; } catch (InvalidArgumentException $e) {}
+}
+t('carte : numero hors format refuse',    $cartes_ok);
+
+$cfg = yaac_config();
+$mj = ['numero' => 'YAAC-2026-019', 'prenom' => 'Awa', 'nom' => 'Ndiaye', 'email' => 'awa@example.org',
+       'role' => 'Membre', 'date_adhesion' => '2026-12-05', 'date_expiration' => '2031-12-05'];
+$avec = yaac_corps_html($mj + ['carte_jointe' => true], $cfg);
+$sans = yaac_corps_html($mj, $cfg);
+t('e-mail : carte jointe annoncee',       str_contains($avec, 'jointe à ce message') && !str_contains($avec, '/badge/'));
+t('e-mail : sans carte, lien /badge/',    str_contains($sans, '/badge/'));
+t('e-mail : lien WhatsApp inchange',      ($cfg['liens']['whatsapp'] ?? '') === '' || (str_contains($avec, $cfg['liens']['whatsapp']) && str_contains($sans, $cfg['liens']['whatsapp'])));
+t('e-mail texte : carte jointe annoncee', str_contains(yaac_corps_texte($mj + ['carte_jointe' => true], $cfg), 'jointe à ce message'));
+
+$mime = yaac_corps_mime('<p>h</p>', 't', 'FRONT', [['nom' => 'YAAC-2026-019-carte YAAC.pdf', 'type' => 'application/pdf', 'contenu' => '%PDF-x']]);
+t('MIME : alternative dans mixed',        str_contains($mime, 'multipart/alternative; boundary="FRONTalt"') && str_contains($mime, '--FRONTalt--'));
+t('MIME : piece jointe nommee, nettoyee', str_contains($mime, 'filename="YAAC-2026-019-carte_YAAC.pdf"') && str_contains($mime, base64_encode('%PDF-x')));
+t('MIME : fermeture du mixed',            str_ends_with(rtrim($mime), '--FRONT--'));
+t('MIME : sans piece jointe inchange',    !str_contains(yaac_corps_mime('<p>h</p>', 't', 'F'), 'mixed') && str_contains(implode("\n", yaac_entetes_communs($cfg, 'F')), 'multipart/alternative'));
+t('MIME : en-tete mixed si pieces',       str_contains(implode("\n", yaac_entetes_communs($cfg, 'F', true)), 'multipart/mixed'));
+
+if (function_exists('imagettftext')) {
+    $dossier = sys_get_temp_dir() . '/yaac-cartes-' . bin2hex(random_bytes(4));
+    $cfg['pieces']['dossier'] = $dossier;
+    $f = yaac_fabriquer_carte($mj, null, $cfg);
+    $taille = getimagesize($f['png']);
+    t('carte : PNG recto + verso',            $taille && $taille[0] === 2144 && $taille[1] === 1672);
+    t('carte : PDF archive',                  str_starts_with((string) file_get_contents($f['pdf']), '%PDF-1.4'));
+    t('carte : rangee dans cartes/',          dirname($f['png']) === $dossier . '/cartes');
+} else {
+    echo "  (GD absent : dessin de la carte non teste ici)\n";
+}
+
 printf("\n---- %d reussis, %d echecs ----\n", $ok, $ko);
 exit($ko === 0 ? 0 : 1);

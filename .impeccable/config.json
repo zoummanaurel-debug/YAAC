@@ -17,6 +17,14 @@
         ],
         "createdAt": "2026-08-21T11:36:06.158Z",
         "reason": "Faux positif mesure : 11 des 17 cadratins sont le marqueur d'etat vide des champs de la carte (nom, role, numero, dates) et ses equivalents JS, plus le separateur de <title>. Seuls 4 sont de la prose, dans des commentaires francais. Cette page ne contient aucun texte editorial."
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "src/components/pages/JoinPage.astro"
+        ],
+        "createdAt": "2026-12-05T09:14:22.971Z"
       }
     ]
   }

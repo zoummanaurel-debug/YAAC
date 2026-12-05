@@ -16,6 +16,7 @@ require __DIR__ . '/_lib.php';
 require __DIR__ . '/_mail.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_identite.php';
+require __DIR__ . '/_carte.php';
 
 $config = yaac_config();
 
@@ -99,7 +100,11 @@ if ($methode !== 'POST') {
     }
     if (!empty($c['piece_fichier'])) {
         $identite .= '<p><a href="' . $h(yaac_lien_piece($jeton, 'identite', $config, 1)) . '" target="_blank" rel="noopener">'
-            . 'Voir la pièce d\'identité (' . $h(YAAC_PIECES_TYPES[$c['piece_type'] ?? ''] ?? 'pièce') . ')</a></p>';
+            . 'Voir la pièce d\'identité (' . $h(YAAC_PIECES_TYPES[$c['piece_type'] ?? ''] ?? 'pièce') . ')</a>'
+            . (!empty($c['piece_expire_le'])
+                ? ' — valable jusqu\'au ' . $h(date('d/m/Y', strtotime((string) $c['piece_expire_le'])))
+                : '')
+            . '</p>';
     }
     if (!empty($c['motivation'])) {
         $identite .= '<p><strong>Motivation</strong><br>' . nl2br($h((string) $c['motivation'])) . '</p>';
@@ -123,16 +128,29 @@ if ($methode !== 'POST') {
               . 'correspondent au nom indiqué.</p>')
         . ($sans_identite ? '<p class="ko">Dossier incomplet : il manque la pièce d\'identité ou la photo. '
               . 'Demandez-les au candidat avant d\'approuver.</p>' : '')
-        . '<form method="post" action="">' . $champs
-        . '<button type="submit">' . ($automatique ? 'Identité vérifiée — approuver et envoyer la carte'
-                                                    : 'Paiement et identité vérifiés — valider et envoyer la carte')
-        . '</button></form>'
-        . '<p class="note">L\'approbation attribue un numéro YAAC et envoie la carte de membre par e-mail. '
+        . (!empty($c['photo_demandee_le'])
+            ? '<p class="ko">Une nouvelle photo a été demandée au candidat : attendez qu\'elle arrive (tableau de bord).</p>'
+            : '<form method="post" action="">' . $champs
+              . '<p><label><input type="checkbox" name="photo_ok" value="1" required> '
+              . 'Photo de face, visage net, même personne que sur la pièce</label></p>'
+              . '<button type="submit">' . ($automatique ? 'Identité vérifiée — approuver et envoyer la carte'
+                                                          : 'Paiement et identité vérifiés — valider et envoyer la carte')
+              . '</button></form>')
+        . '<p class="note">Photo qui ne convient pas ? Utilisez « Demander une autre photo » dans le tableau de bord '
+        . '(/api/bureau.php). L\'approbation attribue un numéro YAAC et envoie la carte de membre par e-mail. '
         . 'En cas de doute sur l\'identité, fermez cette page et contactez le candidat.</p>'
     );
 }
 
-// POST : création du membre.
+// POST : création du membre, après la vérification de la photo par le bureau.
+if (!empty($c['photo_demandee_le'])) {
+    $page(409, 'Nouvelle photo attendue', '<p class="ko">Une nouvelle photo a été demandée au candidat. '
+        . 'Attendez qu\'elle arrive avant d\'approuver.</p>');
+}
+if (($_POST['photo_ok'] ?? '') !== '1') {
+    $page(400, 'Photo non vérifiée', '<p class="ko">Revenez en arrière et cochez « Photo de face… » après avoir '
+        . 'vérifié la photo.</p>');
+}
 try {
     $res = yaac_creer_membre_manuel($pdo, $c, $mode, $config);
 } catch (PDOException $e) {
@@ -149,7 +167,8 @@ try {
 $page(200, 'Adhésion validée',
     '<p class="ok">Membre enregistré sous le numéro <strong>' . $h($res['numero']) . '</strong>.</p>'
     . ($res['carte_envoyee']
-        ? '<p>La carte de membre est partie à ' . $h($c['email']) . '.</p>'
+        ? '<p>La carte de membre est partie à ' . $h($c['email']) . ($res['erreur'] ? ', mais sans la carte jointe ('
+            . $h((string) $res['erreur']) . ') : elle contient le lien pour la générer.' : ', carte jointe.') . '</p>'
         : '<p class="ko">Le membre est bien enregistré, mais l\'e-mail de carte n\'est pas parti : '
           . $h((string) $res['erreur']) . '. Il faudra le renvoyer à la main.</p>')
 );
